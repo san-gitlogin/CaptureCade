@@ -49,13 +49,13 @@ private struct Status: View {
   }
   private var broken: Chain.Link { switch model.phase { case .noPicture: .hdmi; case .starting: .none; case .blocked, .waiting, .gone, .ask: .usb; case .playing, .permission: .none } }
   private var title: String { switch model.phase {
-    case .waiting: "Connect your capture card"; case .gone: "Card unplugged"; case .starting: "Starting"; case .permission: "Click Allow, twice"; case .noPicture: "No picture from the card"
+    case .waiting: "Connect your capture card"; case .gone: "Card unplugged"; case .starting: "Starting"; case .permission: "Click Allow"; case .noPicture: "No picture from the card"
     case .blocked: "Allow access to see your game"; case .ask: "Is this your capture card?"; case .playing: "" } }
   private var text: String { switch model.phase {
     case .waiting: "Your game appears here by itself. There is nothing to set up."
     case .gone: "Plug it back in and the game carries on."
     case .starting: "Opening \(model.card?.name ?? "your card")…"
-    case .permission: "Capture cards count as a camera and a microphone, so the system asks once for each. Your own camera and microphone are never used."
+    case .permission: "Capture cards count as a camera and a microphone, so the system asks for each, once. Your own camera and microphone are never used."
     case .noPicture: "Check that the console is on, with its HDMI cable in the card’s input."
     case .blocked: "Capture cards count as cameras. Turn on Silicon Capture under Camera and under Microphone."
     case .ask(let c): "“\(c.name)” is connected, but it does not say what it is."; case .playing: "" } }
@@ -111,10 +111,10 @@ private struct HintView: View {
     }.padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 11).frame(maxWidth: 440).background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 13)).foregroundStyle(.white).padding(.horizontal, 16)
   }
   private var icon: String { switch hint { case .slowPort: "cable.connector"; case .black: "eye.slash"; case .heat: "thermometer.medium"; case .silent: "speaker.slash" } }
-  private var title: String { switch hint { case .slowPort: "This connection limits your card"; case .black: "The picture is black"; case .heat: "This \(thisDevice) is hot"; case .silent: "Sound is blocked" } }
+  private var title: String { switch hint { case .slowPort: "This connection limits your card"; case .black: "The card sends a black picture"; case .heat: "This \(thisDevice) is hot"; case .silent: "Sound is blocked" } }
   private var text: String { switch hint {
     case .slowPort: "It is on a slow USB 2 link, which rules out 1080p at 60. Plug the card straight into the \(thisDevice)."
-    case .black: "On a PlayStation 5, go to Settings, System, HDMI and turn off Enable HDCP. It blocks capture cards."
+    case .black: "Check that the console is awake and its HDMI cable is in the card’s input. If it is, copy protection may be on: on PlayStation 5, turn off Enable HDCP in Settings, System, HDMI."
     case .heat: "Extra picture work is paused until it cools down. The game keeps running."
     case .silent: "Turn on Silicon Capture under Microphone in System Settings, then open the app again. That is how the card’s sound gets in." } }
 }
@@ -160,7 +160,7 @@ struct MoreMenu: View {
   @ObservedObject var model: Model
   var body: some View {
     Picker("Signal", selection: Binding(get: { model.isAutomatic ? nil : model.mode?.label }, set: { l in model.choose(model.choices.first { $0.label == l }) })) {
-      Text("Automatic").tag(String?.none); ForEach(model.choices.filter { $0.rate > 23 && $0.height >= 480 }, id: \.label) { Text($0.label).tag(String?.some($0.label)) } }.pickerStyle(.menu)
+      Text("Automatic").tag(String?.none); ForEach(model.choices.filter(\.worthOffering), id: \.label) { Text($0.label).tag(String?.some($0.label)) } }.pickerStyle(.menu)
     if model.cards.count > 1 { Picker("Card", selection: Binding(get: { model.card?.id ?? "" }, set: { i in if let c = model.cards.first(where: { $0.id == i }) { model.open(c) } })) { ForEach(model.cards) { Text($0.name).tag($0.id) } }.pickerStyle(.menu) }
     Picker("Colours", selection: $model.colours) { Text("Automatic").tag(Engine.Colours.automatic); Text("HD (BT.709)").tag(Engine.Colours.hd); Text("Older (BT.601)").tag(Engine.Colours.older) }.pickerStyle(.menu)
     Divider()

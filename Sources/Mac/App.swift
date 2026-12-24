@@ -30,7 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   func applicationDidFinishLaunching(_ n: Notification) {
     do { player = Player(engine: try Engine(shaders: String(contentsOf: Bundle.main.resourceURL!.appendingPathComponent("Shaders.metal"), encoding: .utf8))) }
     catch { let a = NSAlert(); a.messageText = "This Mac cannot show the picture"; a.informativeText = error.localizedDescription; a.runModal(); NSApp.terminate(nil); return }
-    if let story = value("--sim") { Log.on = false; player.burden = value("--burden").flatMap(Int.init) ?? 0; sim = SimCard(device: player.engine.device, story: story, game: Double(value("--game") ?? "30")!) }
+    if let story = value("--sim") { Log.on = false; sim = SimCard(device: player.engine.device, story: story, game: Double(value("--game") ?? "30")!) }
     let store: UserDefaults? = sim == nil ? .standard : nil
     model = Model(player: player, source: sim ?? Capture(), store: store)
     window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 630), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -43,10 +43,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     model.$phase.receive(on: RunLoop.main).sink { [weak self] _ in self?.tidy() }.store(in: &bag); model.$hint.receive(on: RunLoop.main).sink { [weak self] _ in self?.tidy() }.store(in: &bag); model.$showDetails.receive(on: RunLoop.main).sink { [weak self] _ in self?.tidy() }.store(in: &bag)
     buildMenu(); window.center(); player.attach(view.displayLink(target: player!, selector: #selector(Player.tick(_:)))); screen()
     NotificationCenter.default.addObserver(forName: NSWindow.didChangeScreenNotification, object: window, queue: .main) { [weak self] _ in self?.screen() }
-    if sim == nil { window.setFrameAutosaveName("game"); window.makeKeyAndOrderFront(nil); NSApp.activate(); if store!.bool(forKey: "full") { window.toggleFullScreen(nil) } } else { test() }
+    if args.contains("--card-test") { cardTest() } else if sim == nil { window.setFrameAutosaveName("game"); window.makeKeyAndOrderFront(nil); NSApp.activate(); if store!.bool(forKey: "full") { window.toggleFullScreen(nil) } } else { test() }
     model.look()
   }
-  private func screen() { shell.rate = window.screen?.maximumFramesPerSecond ?? 60 }
+  private func screen() { shell.rate = window.screen?.maximumFramesPerSecond ?? 60; model.screenRate = args.contains("--slowscreen") ? 60 : shell.rate }
 
   // Controls appear when the mouse moves and leave after two seconds, taking the pointer with them.
   private func wake() {
@@ -60,7 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     DispatchQueue.main.asyncAfter(deadline: .now() + (empty ? 0.3 : 0)) { [self] in host.isHidden = model.phase == .playing && !shell.controls && model.hint == nil && !model.showDetails
       for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { window.standardWindowButton(b)?.alphaValue = model.phase != .playing || shell.controls ? 1 : 0 } }
   }
-  func windowDidChangeOcclusionState(_ n: Notification) { player.visible = window.occlusionState.contains(.visible) }
+  func windowDidChangeOcclusionState(_ n: Notification) { player.settings.visible = window.occlusionState.contains(.visible) }
   func windowDidEnterFullScreen(_ n: Notification) { if sim == nil { UserDefaults.standard.set(true, forKey: "full") } }
   func windowDidExitFullScreen(_ n: Notification) { if sim == nil, !quitting { UserDefaults.standard.set(false, forKey: "full") } }
   private var quitting = false
@@ -82,24 +82,73 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     for m in [app, v, h] { let i = NSMenuItem(); i.submenu = m; bar.addItem(i) }; NSApp.mainMenu = bar
   }
 
+  /// The real card, measured without anyone touching anything. Started by tests/run.py --card.
+  private func cardTest() {
+    model.measuring = true; model.sound.change { $0.silentOutput = true }; window.level = .floating; window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]; window.ignoresMouseEvents = true; window.orderFrontRegardless(); measureFrom()
+    DispatchQueue.main.asyncAfter(deadline: .now() + (value("--seconds").flatMap(Double.init) ?? 12)) { self.finish() }
+  }
+  private var events = 0, cpu0 = 0.0, memEarly = 0.0
+  private func measureFrom() { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { var i = task_vm_info_data_t(), c = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / 4); _ = withUnsafeMutablePointer(to: &i) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(c)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &c) } }; self.memEarly = Double(i.phys_footprint) / 1048576 } }
+
   // MARK: Tests: a floating window that takes no focus, with the simulated card and silent output.
   private func test() {
-    model.sound.silentOutput = true; window.level = .floating; window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]; window.ignoresMouseEvents = true
+    model.measuring = true; measureFrom()
+    model.sound.change { $0.silentOutput = true }; player.settings.burden = value("--burden").flatMap(Int.init) ?? 0; window.level = .floating; window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]; window.ignoresMouseEvents = true
     if let s = value("--size")?.split(separator: "x").compactMap({ Double($0) }), s.count == 2 { window.setContentSize(NSSize(width: s[0], height: s[1])); window.center() }
     if let f = value("--fill").flatMap(Int.init) { model.fill = .init(rawValue: f)! }; if args.contains("--metalfx") { model.metalFX = true }; if args.contains("--smooth") { model.lowDelay = false }; if args.contains("--details") { model.showDetails = true }
     if args.contains("--full") { window.level = .normal; window.collectionBehavior = .fullScreenPrimary; NSApp.setActivationPolicy(.regular); NSApp.activate(); window.makeKeyAndOrderFront(nil); DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.window.toggleFullScreen(nil) } }
+    if let b = value("--buffers").flatMap(Int.init) { player.layer.maximumDrawableCount = b }
     window.orderFrontRegardless(); if args.contains("--controls") { Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.wake() } }
+    if let seed = value("--chaos").flatMap(UInt64.init) { chaos(seed) }
+    if let k = value("--strange").flatMap(Int.init) { Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [self] _ in sim!.strange(k); sim!.oddSound(k) } }
+    if args.contains("--stalls") { Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [self] _ in sim!.stall(0.06) } }
+    if args.contains("--resize") { var k = 0; Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [self] t in k += 1; if k > 60 { t.invalidate() }; window.setContentSize(NSSize(width: 700 + (k * 37) % 500, height: 400 + (k * 23) % 280)) } }
     if value("--sim") == "replug" { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.sim!.plug(false) }; DispatchQueue.main.asyncAfter(deadline: .now() + 5) { self.sim!.plug(true) } }
     DispatchQueue.main.asyncAfter(deadline: .now() + (value("--seconds").flatMap(Double.init) ?? 8)) { self.finish() }
   }
+  /// Everything that can go wrong, in random order, several times a second. Same seed, same story. Stops three seconds
+  /// before the end: the game must be back by itself.
+  private func chaos(_ seed: UInt64) {
+    var s = seed &* 0x9E3779B97F4A7C15 | 1, n = 0; let until = Date().addingTimeInterval((value("--seconds").flatMap(Double.init) ?? 8) - 6)
+    func roll(_ k: Int) -> Int { s ^= s << 13; s ^= s >> 7; s ^= s << 17; return Int(s % UInt64(k)) }
+    Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [self] t in
+      if Date() > until { t.invalidate(); player.settings.visible = true; if !sim!.connected { sim!.plug(true) }; model.look(); events = n; return }
+      n += 1
+      switch roll(14) {
+      case 0: sim!.plug(!sim!.connected)
+      case 1: if let m = model.choices.randomElement() { model.choose(m) }
+      case 2: model.choose(nil)
+      case 3: source().onTrouble?("simulated error")
+      case 4: window.setContentSize(NSSize(width: 640 + roll(900), height: 360 + roll(500)))
+      case 5: player.settings.visible.toggle()
+      case 6, 7: sim!.strange(roll(7))
+      case 8: sim!.stall(Double(roll(5)) / 10)
+      case 9: sim!.oddSound(roll(6))
+      case 10: model.fill = Model.Fill(rawValue: roll(3))!
+      case 11: model.lowDelay.toggle(); model.metalFX.toggle()
+      case 12: model.colours = .init(rawValue: roll(3))!; model.swapSides.toggle(); model.muted.toggle()
+      default: player.limit(Governor.Level(rawValue: roll(4))!) } }
+  }
+  private func source() -> CardSource { model.source }
   private func finish() {
     var u = rusage(); getrusage(RUSAGE_SELF, &u); var i = task_vm_info_data_t(), c = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / 4)
     _ = withUnsafeMutablePointer(to: &i) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(c)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &c) } }
-    let use = Array(model.history.dropFirst(2)), n = Double(max(1, use.count)), shown = use.flatMap(\.shown).sorted(), gaps = zip(shown.dropFirst(), shown).map { ($0 - $1) * 1e3 }.sorted(), d = use.flatMap(\.delay).sorted()
-    let at = { (v: [Double], p: Double) in v.isEmpty ? 0 : v[min(v.count - 1, Int(Double(v.count) * p))] }, sum = { (k: KeyPath<Player.Report, Int>) in Double(use.map { $0[keyPath: k] }.reduce(0, +)) }, (s, out) = model.sound.state
-    print("metal memory \(player.engine.device.currentAllocatedSize / 1048576) MB", terminator: " | "); print(String(format: "phase %@ | in %.1f new %.1f shown %.1f filled %.1f /s dropped %.0f late %.0f | gap p50 %.2f p99 %.2f max %.1f ms | picture %.1f (p95 %.1f) sound %.1f ms, %d gaps | GPU %.1f%% CPU %.1f%% mem %.0f MB | %@", "\(model.phase)", sum(\.frames) / n, sum(\.new) / n, Double(shown.count) / n, sum(\.made) / n, sum(\.dropped), sum(\.late), at(gaps, 0.5), at(gaps, 0.99), gaps.last ?? 0, at(d, 0.5), at(d, 0.95), s.delayMs + out, Int(s.gaps), use.map(\.gpu).reduce(0, +) / n * 100,
-      (Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6) / Double(max(1, model.history.count)) * 100, Double(i.phys_footprint) / 1048576, "\(player.level)"))
-    model.quit(); fflush(stdout); exit(shown.isEmpty && model.phase == .playing ? 1 : 0)
+    let use = Array(model.history.dropFirst(2)), n = Double(max(1, use.count)), shown = use.flatMap(\.shown).sorted(), gaps = zip(shown.dropFirst(), shown).map { ($0 - $1) * 1e3 }.sorted(), d = use.flatMap(\.delay).sorted(), w = use.flatMap(\.waited).sorted(), arrivals = use.flatMap(\.arrivals), between = zip(arrivals.dropFirst(), arrivals).map { ($0 - $1) * 1e3 }.sorted()
+    let at = { (v: [Double], p: Double) in v.isEmpty ? 0 : v[min(v.count - 1, Int(Double(v.count) * p))] }, sum = { (k: KeyPath<Player.Report, Int>) in Double(use.map { $0[keyPath: k] }.reduce(0, +)) }, snd = model.sound.state, sig = player.signal
+    let phase: String; switch model.phase { case .waiting: phase = "waiting"; case .ask: phase = "ask"; case .permission: phase = "permission"; case .blocked: phase = "blocked"; case .starting: phase = "starting"; case .playing: phase = "playing"; case .noPicture: phase = "noPicture"; case .gone: phase = "gone" }
+    var r: [String: Any] = [:]
+    r["phase"] = phase; r["hint"] = model.hint.map { "\($0)" } ?? ""; r["card"] = model.card?.name ?? ""; r["mode"] = model.mode?.label ?? ""
+    r["layout"] = sig.code; r["width"] = sig.width; r["height"] = sig.height; r["brightest"] = sig.brightest; r["seconds"] = use.count
+    r["events"] = events; r["in"] = sum(\.frames) / n; r["new"] = sum(\.new) / n; r["drawn"] = sum(\.drawn) / n; r["shown"] = Double(shown.count) / n
+    r["filled"] = sum(\.made) / n; r["dropped"] = sum(\.dropped); r["late"] = sum(\.late); r["gap50"] = at(gaps, 0.5); r["gap99"] = at(gaps, 0.99)
+    r["gapMax"] = gaps.last ?? 0; r["delay50"] = at(d, 0.5); r["delay95"] = at(d, 0.95); r["wait50"] = at(w, 0.5); r["wait95"] = at(w, 0.95)
+    r["arrival50"] = at(between, 0.5); r["arrival99"] = at(between, 0.99); r["arrivalMax"] = between.last ?? 0
+    r["soundDelay"] = snd.core.delayMs + snd.outputMs; r["soundGaps"] = Int(snd.core.gaps); r["sound"] = snd.format; r["heard"] = snd.heard
+    r["gpu"] = use.map(\.gpu).reduce(0, +) / n * 100
+    r["cpu"] = (Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6 - cpu0) / Double(max(1, model.history.count)) * 100
+    r["mem"] = Double(i.phys_footprint) / 1048576; r["memEarly"] = memEarly; r["level"] = player.level.rawValue; r["screen"] = shell.rate
+    let line = "RESULT " + String(data: try! JSONSerialization.data(withJSONObject: r, options: .sortedKeys), encoding: .utf8)!; print(line); if let f = value("--out") { try? line.write(toFile: f, atomically: true, encoding: .utf8) }
+    model.quit(); fflush(stdout); exit(0)
   }
 }
 @main struct Main { static func main() { let a = NSApplication.shared, d = AppDelegate(); a.setActivationPolicy(CommandLine.arguments.contains("--sim") ? .accessory : .regular); a.delegate = d; withExtendedLifetime(d) { a.run() } } }

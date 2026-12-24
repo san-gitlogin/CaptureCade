@@ -1,0 +1,148 @@
+{
+ "app": {
+  "GTA 6 case: 30 fps game, 1080p60 card": {
+   "args": "--sim ps5",
+   "seconds": 12,
+   "budget": {
+    "shown": [
+     ">",
+     58.5
+    ],
+    "dropped": [
+     "<",
+     0
+    ],
+    "delay50": [
+     "<",
+     26
+    ],
+    "wait95": [
+     "<",
+     3
+    ],
+    "soundGaps": [
+     "<",
+     0
+    ],
+    "cpu": [
+     "<",
+     12
+    ],
+    "gpu": [
+     "<",
+     22
+    ],
+    "mem": [
+     "<",
+     240
+    ],
+    "growth": [
+     "<",
+     8
+    ]
+   }
+  },
+  "60 fps game": {
+   "args": "--sim ps5 --game 60",
+   "seconds": 10,
+   "budget": {
+    "shown": [
+     ">",
+     58.5
+    ],
+    "dropped": [
+     "<",
+     0
+    ],
+    "delay50": [
+     "<",
+     14
+    ],
+    "wait95": [
+     "<",
+     3
+    ],
+    "cpu": [
+     "<",
+     12
+    ]
+   }
+  },
+  "60 Hz screen timing": {
+   "args": "--sim ps5 --slowscreen",
+   "seconds": 10,
+   "budget": {
+    "shown": [
+     ">",
+     58.5
+    ],
+    "dropped": [
+     "<",
+     0
+    ],
+    "delay50": [
+     "<",
+     46
+    ]
+   }
+  },
+  "4K60 card": {
+   "args": "--sim 4k",
+   "seconds": 10,
+   "budget": {
+    "shown": [
+     ">",
+     58
+    ],
+    "dropped": [
+     "<",
+     0
+    ],
+    "delay50": [
+     "<",
+     28
+    ],
+    "mem": [
+     "<",
+     340
+    ]
+   }
+  },
+  "120 pictures a second": {
+   "args": "--sim ps5 --game 60 --fill 2",
+   "seconds": 10,
+   "budget": {
+    "shown": [
+     ">",
+     114
+    ],
+    "dropped": [
+     "<",
+     2
+    ]
+   }
+  },
+  "a slow graphics chip (13 times the motion work)": {
+   "args": "--sim ps5 --burden 12",
+   "seconds": 14,
+   "budget": {
+    "shown": [
+     ">",
+     56
+    ],
+    "dropped": [
+     "<",
+     4
+    ],
+    "level": [
+     ">",
+     1
+    ]
+   }
+  }
+ },
+ "race": {
+  "behindApple": 2.5,
+  "p95": 18
+ }
+}

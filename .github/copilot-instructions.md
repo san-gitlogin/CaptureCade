@@ -1,0 +1,3 @@
+# Copilot
+
+Read [AGENTS.md](../AGENTS.md) before changing anything.

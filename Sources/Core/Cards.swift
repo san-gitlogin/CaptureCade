@@ -40,6 +40,8 @@ struct Mode: Equatable {
   var label: String { "\(sizeName)  \(Int(rate.rounded())) fps" }
   var sizeName: String { width * 9 == height * 16 ? (height == 2160 ? "4K" : "\(height)p") : "\(width) × \(height)" }
 
+  /// The menu leaves out sizes no console sends and rates that stutter with 60 Hz.
+  var worthOffering: Bool { let t = 60 / rate; return height >= 480 && rate > 23 && (width * 9 == height * 16 || width == 720) && (rate > 60.5 || abs(t - t.rounded()) < 0.02) }
   private static let layouts: [String: Double] = ["yuvs": 4, "2vuy": 4, "yuvf": 4, "420v": 3, "420f": 3, "x420": 2, "BGRA": 1]
   /// Best first. The rest are kept as fallbacks, because some cards list modes they cannot deliver.
   static func ranked(_ all: [Mode]) -> [Mode] {
@@ -58,4 +60,11 @@ struct Mode: Equatable {
     var seen = Set<String>(); return ranked(all).filter { seen.insert($0.label).inserted }
       .sorted { ($0.width * $0.height, $0.rate) > ($1.width * $1.height, $1.rate) }
   }
+}
+
+/// What to do about the system's two questions. Each can be answered, refused or still open, in any combination.
+enum Access { case yes, no, open
+  enum Step: Equatable { case go, askCamera, askMicrophone, blocked }
+  /// Without the camera there is no picture. Without the microphone the game still plays, silently, with a hint.
+  static func next(camera: Access, microphone: Access) -> Step { camera == .no ? .blocked : camera == .open ? .askCamera : microphone == .open ? .askMicrophone : .go }
 }

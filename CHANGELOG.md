@@ -1,0 +1,20 @@
+# Changelog
+
+## 0.3.0
+
+- Delay no longer builds up after a hiccup, a late screen callback or a stretched ProMotion refresh.
+- GTA 6 case, card to screen: about 21 ms, was 31-33.
+- Threads no longer share data without a lock (27 findings under stress, now none).
+- Broken frames and odd sound formats are ignored instead of trusted.
+- A black picture first suggests the console and cable, then HDCP. The menu lists only useful sizes.
+- The microphone is asked for even when the camera was allowed earlier; without it the card stayed silent.
+- The log says exactly why there is no sound.
+- New icon, installer, test command with eight tiers, documents and agent rules.
+
+## 0.2.0
+
+- Any USB Video Class card, automatic mode, smooth motion, drift-corrected sound, new interface, iPad shell.
+
+## 0.1.0
+
+- First prototype.

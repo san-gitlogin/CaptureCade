@@ -5,16 +5,17 @@ import MetalFX
 
 /// All pixel work. Nothing here touches the CPU: the card's memory is read by the GPU directly.
 final class Engine {
+  // Two threads use this class and share nothing: `take`, `forget`, `fullRange` belong to the capture thread; `picture` and `show` to the screen thread.
   enum Colours: Int { case automatic, hd, older }          // BT.709 or BT.601, when a card labels its signal wrongly
   enum Dynamic { case standard, pq, hlg }
   final class Frame { fileprivate(set) var rgb: MTLTexture, luma: [MTLTexture]; init(_ r: MTLTexture, _ l: [MTLTexture]) { rgb = r; luma = l } }
   /// The newest picture and how it moved from the one before. `flow` is nil when there is nothing to fill in.
   struct Motion { let from: Frame?, to: Frame, flow: MTLTexture?, cut: MTLBuffer?, dynamic: Dynamic }
 
-  static let layouts: [OSType] = [kCVPixelFormatType_422YpCbCr8_yuvs, kCVPixelFormatType_422YpCbCr8, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+  static let layouts: [OSType] = [kCVPixelFormatType_422YpCbCr8_yuvs, kCVPixelFormatType_422YpCbCr8, kCVPixelFormatType_422YpCbCr8FullRange, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
                                   kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange, kCVPixelFormatType_32BGRA]
+  static func readable(_ b: CVPixelBuffer) -> Bool { layouts.contains(CVPixelBufferGetPixelFormatType(b)) && CVPixelBufferGetIOSurface(b) != nil && CVPixelBufferGetWidth(b) <= 16384 && CVPixelBufferGetHeight(b) <= 16384 }
   let device: MTLDevice, queue: MTLCommandQueue
-  var colours = Colours.automatic
   /// Set when pixels darker than video black keep turning up: the card sends full range whatever its label says.
   var fullRange = false
   private var cache: CVMetalTextureCache!
@@ -37,7 +38,7 @@ final class Engine {
   }
   private func prepare(_ w: Int, _ h: Int, deep: Bool, search: Int, motion: Bool) {
     let want = [w, h, deep ? 1 : 0, motion ? search : 0]; guard want != shape else { return }
-    shape = want; index = 0; last = nil; middle = nil; let f = deep ? MTLPixelFormat.rgb10a2Unorm : .bgra8Unorm
+    shape = want; index = 0; last = nil; let f = deep ? MTLPixelFormat.rgb10a2Unorm : .bgra8Unorm
     let k = max(1, Double(w) / Double(search)), sizes = (0..<4).map { (max(8, Int(Double(w) / k) >> $0), max(8, Int(Double(h) / k) >> $0)) }
     frames = (0..<4).map { _ in Frame(texture(w, h, f, .renderTarget), motion ? sizes.map { texture($0.0, $0.1, .r8Unorm) } : []) }
     let cells = motion ? sizes.map { (($0.0 + 3) / 4, ($0.1 + 3) / 4) } : []
@@ -65,7 +66,7 @@ final class Engine {
 
   /// Records everything one captured frame needs. `fit` is the size it will be shown at: a 4K signal in a smaller window
   /// is reduced once, here, so nothing later has to move 4K around.
-  func take(_ b: CVPixelBuffer, into cb: MTLCommandBuffer, fit: (Int, Int)?, motion: Bool, search: Int = 960) -> Motion? {
+  func take(_ b: CVPixelBuffer, into cb: MTLCommandBuffer, fit: (Int, Int)?, motion: Bool, search: Int = 960, colours: Colours = .automatic) -> Motion? {
     let code = CVPixelBufferGetPixelFormatType(b), w = CVPixelBufferGetWidth(b), h = CVPixelBufferGetHeight(b)
     var kind: UInt32 = 0, deep = false, labelledFull = false, planes: [CVMetalTexture?] = []
     switch code {

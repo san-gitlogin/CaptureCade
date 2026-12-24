@@ -8,13 +8,13 @@ import IOKit
 
 /// Where pictures come from: a real card, or the simulated one used for tests.
 protocol CardSource: AnyObject {
-  var onFrame: ((CVPixelBuffer, Double) -> Void)? { get set }
+  var onFrame: ((CVPixelBuffer, Double, Int) -> Void)? { get set }
   var onSound: ((UnsafeMutableAudioBufferListPointer, AudioStreamBasicDescription, Int) -> Void)? { get set }
   var onCards: (() -> Void)? { get set }
   var onTrouble: ((String) -> Void)? { get set }
   func cards() -> [Card]
   func modes(_ c: Card) -> [Mode]
-  func start(_ c: Card, _ m: Mode, done: @escaping (String?) -> Void)
+  func start(_ c: Card, _ m: Mode, run: Int, done: @escaping (String?) -> Void)
   func stop()
   /// True when the card sits on a USB 2 connection.
   func slowLink(_ c: Card) -> Bool
@@ -22,7 +22,8 @@ protocol CardSource: AnyObject {
 
 /// USB cards that follow the USB Video Class standard. macOS and iPadOS carry the driver, so there is nothing to install.
 final class Capture: NSObject, CardSource, AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate {
-  var onFrame: ((CVPixelBuffer, Double) -> Void)?, onSound: ((UnsafeMutableAudioBufferListPointer, AudioStreamBasicDescription, Int) -> Void)?, onCards: (() -> Void)?, onTrouble: ((String) -> Void)?
+  var onFrame: ((CVPixelBuffer, Double, Int) -> Void)?, onSound: ((UnsafeMutableAudioBufferListPointer, AudioStreamBasicDescription, Int) -> Void)?, onCards: (() -> Void)?, onTrouble: ((String) -> Void)?
+  private var live = 0 // capture thread
   private var session: AVCaptureSession?, locked: AVCaptureDevice?, tokens: [NSObjectProtocol] = []
   private let control = DispatchQueue(label: "card", qos: .userInitiated), pictures = DispatchQueue(label: "frames", qos: .userInteractive), sounds = DispatchQueue(label: "samples", qos: .userInteractive)
 
@@ -35,7 +36,7 @@ final class Capture: NSObject, CardSource, AVCaptureVideoDataOutputSampleBufferD
     AVCaptureDevice.DiscoverySession(deviceTypes: t == .video ? [.external] : [.microphone, .external], mediaType: t, position: .unspecified).devices }
 
   func cards() -> [Card] {
-    devices(.video).map { d in
+    devices(.video).map { d -> Card in
       let (v, p) = Card.ids(from: d.modelID); var c = Card(id: d.uniqueID, name: d.localizedName, vendor: v, product: p)
       c.isPhoneOrBuiltIn = d.isContinuityCamera || d.manufacturer == "Apple Inc." || d.modelID.hasPrefix("iPhone") || d.modelID.hasPrefix("iPad")
       #if os(macOS)
@@ -50,8 +51,8 @@ final class Capture: NSObject, CardSource, AVCaptureVideoDataOutputSampleBufferD
       return f.videoSupportedFrameRateRanges.enumerated().map { Mode(width: Int(s.width), height: Int(s.height), rate: $1.maxFrameRate, code: code, format: i, range: $0) } }
   }
 
-  func start(_ c: Card, _ m: Mode, done: @escaping (String?) -> Void) { control.async { [self] in
-    close()
+  func start(_ c: Card, _ m: Mode, run: Int, done: @escaping (String?) -> Void) { control.async { [self] in
+    close(); pictures.sync { live = run }
     guard let d = devices(.video).first(where: { $0.uniqueID == c.id }), m.format < d.formats.count else { done("The card went away"); return }
     let s = AVCaptureSession(); s.beginConfiguration()
     do {
@@ -67,10 +68,7 @@ final class Capture: NSObject, CardSource, AVCaptureVideoDataOutputSampleBufferD
       let native = CMFormatDescriptionGetMediaSubType(f.formatDescription), offered = o.availableVideoPixelFormatTypes
       let pick = Engine.layouts.contains(native) && offered.contains(native) ? native : Engine.layouts.first(where: offered.contains) ?? kCVPixelFormatType_32BGRA
       o.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: pick, kCVPixelBufferMetalCompatibilityKey as String: true, kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()]
-      if AVCaptureDevice.authorizationStatus(for: .audio) == .authorized, let a = sound(for: c, d), let ai = try? AVCaptureDeviceInput(device: a), s.canAddInput(ai) {
-        s.addInput(ai); let ao = AVCaptureAudioDataOutput(); ao.setSampleBufferDelegate(self, queue: sounds); if s.canAddOutput(ao) { s.addOutput(ao) }
-        Log.write("sound from \(a.localizedName) [\(a.modelID)]")
-      } else { Log.write("no sound device matched") }
+      addSound(c, d, to: s)
     } catch { s.commitConfiguration(); unlock(); done(error.localizedDescription); return }
     s.commitConfiguration(); session = s
     for n in [AVCaptureSession.runtimeErrorNotification, AVCaptureSession.wasInterruptedNotification] {
@@ -81,6 +79,17 @@ final class Capture: NSObject, CardSource, AVCaptureVideoDataOutputSampleBufferD
     Log.write("asked for \(m.label) \(m.code); running \(now.width)x\(now.height) at \(String(format: "%.3f", 1 / max(0.001, d.activeVideoMinFrameDuration.seconds)))")
     done(s.isRunning ? nil : "The card did not start")
   } }
+  /// Each reason for silence is written down on its own: they need different cures.
+  private func addSound(_ c: Card, _ d: AVCaptureDevice, to s: AVCaptureSession) {
+    let allowed = AVCaptureDevice.authorizationStatus(for: .audio)
+    guard allowed == .authorized else { Log.write("sound: microphone access is \(["not asked yet", "restricted", "denied"][min(2, allowed.rawValue)])"); return }
+    guard let a = sound(for: c, d) else { Log.write("sound: no device belongs to this card; there are: \(devices(.audio).map { "\($0.localizedName) [\($0.modelID)]" }.joined(separator: ", "))"); return }
+    do {
+      let i = try AVCaptureDeviceInput(device: a); guard s.canAddInput(i) else { Log.write("sound: the session refused \(a.localizedName)"); return }
+      s.addInput(i); let o = AVCaptureAudioDataOutput(); o.setSampleBufferDelegate(self, queue: sounds); guard s.canAddOutput(o) else { Log.write("sound: the session refused an output"); return }
+      s.addOutput(o); Log.write("sound from \(a.localizedName) [\(a.modelID)]")
+    } catch { Log.write("sound: \(error.localizedDescription)") }
+  }
   private func sound(for c: Card, _ d: AVCaptureDevice) -> AVCaptureDevice? {
     let all = devices(.audio)
     #if os(macOS)
@@ -95,7 +104,7 @@ final class Capture: NSObject, CardSource, AVCaptureVideoDataOutputSampleBufferD
   func stop() { control.async { self.close() } }
 
   func captureOutput(_ o: AVCaptureOutput, didOutput s: CMSampleBuffer, from c: AVCaptureConnection) {
-    if let b = CMSampleBufferGetImageBuffer(s) { onFrame?(b, CACurrentMediaTime()); return }
+    if let b = CMSampleBufferGetImageBuffer(s) { onFrame?(b, CACurrentMediaTime(), live); return }
     guard let f = CMSampleBufferGetFormatDescription(s), let d = CMAudioFormatDescriptionGetStreamBasicDescription(f)?.pointee else { return }
     try? s.withAudioBufferList { list, _ in onSound?(list, d, CMSampleBufferGetNumSamples(s)) }
   }

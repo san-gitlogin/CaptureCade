@@ -28,20 +28,26 @@ func cards() {
   check(k("Mystery Device") == .unsure, "an unknown device is asked about, not opened")
   let c = Card(id: "1", name: "V-Z632", vendor: 13407, product: 8496)
   check(c.matches(soundModel: "V-Z632:345F:2130", name: "x") && !c.matches(soundModel: "Digital Mic", name: "MacBook Pro Microphone"), "sound is matched by hardware, never the Mac's microphone")
+  check(Access.next(camera: .open, microphone: .open) == .askCamera && Access.next(camera: .yes, microphone: .open) == .askMicrophone && Access.next(camera: .yes, microphone: .no) == .go && Access.next(camera: .no, microphone: .yes) == .blocked, "the microphone is asked for even when the camera was allowed long ago")
   check(Card.ids(from: "UVC Camera VendorID_13407 ProductID_8496") == (13407, 8496), "USB identity is read")
 }
 
 struct Result { var shown = 0, repeats = 0, skips = 0, worst = 0.0, delay = 0.0, evenness = 0.0 }
 /// Plays a game through the pacer against a screen. `game` = new pictures per second inside a `signal` Hz stream.
-func play(signal: Double, game: Double, screen: Double, rate: Double, seconds: Double = 60, jitter: Double = 0.0012, dips: Bool = false) -> Result {
+func play(signal: Double, game: Double, screen: Double, rate: Double, seconds: Double = 60, jitter: Double = 0.0012, dips: Bool = false, hiccups: Double = 0, wobble: Double = 0, stretch: Double = 0, prompt: Bool = false) -> Result {
   var p = Pacer<Int>(), r = Rand(), res = Result(); p.refresh = 1 / screen
   var arrivals: [(Double, Int)] = [], t = 0.0031, id = -1, content = 0.0
   while t < seconds { let pace = dips && Int(t) % 5 == 4 ? game * 0.67 : game; content += pace / signal; arrivals.append((t + abs(r.gauss()) * jitter * 1.5, Int(content + 1e-6))); t += 1 / signal }
+  if hiccups > 0 { var h = 3.0; while h < seconds { for i in arrivals.indices where arrivals[i].0 >= h && arrivals[i].0 < h + 0.05 { arrivals[i].0 = h + 0.05 + Double(i % 4) * 0.0004 }; h += hiccups }; arrivals.sort { $0.0 < $1.0 } } // the computer is busy for 50 ms, then everything arrives at once
   var a = 0, now = 0.0, last = -1.0, lastSeen = 0.0, positions: [Double] = [], delays: [Double] = []; id = -1
-  while now < seconds {
+  var screenTime = 0.0, w = Rand(s: 99)
+  while screenTime < seconds {
+    now = screenTime + (wobble > 0 && w.next() < 0.2 ? w.next() * wobble : 0) // the callback comes late now and then; the screen does not
     while a < arrivals.count, arrivals[a].0 <= now { let (x, c) = arrivals[a]; p.heard(x); if c != id { let g = p.gap(x), n = id < 0 ? 1 : p.pictures(for: g, upTo: rate); id = c; p.add(c, at: x, gap: g, count: n) }; a += 1 }
-    if let s = p.tick(now) { let pos = Double(s.content) - 1 + s.t; if now > 2 { res.shown += 1; if last >= 0, pos <= last { res.repeats += 1 }; positions.append(now - lastSeen); if s.t > 0.999 { delays.append(now - s.arrival) } }; last = pos; lastSeen = now }
-    now += 1 / screen
+    let step: Pacer<Int>.Step?
+    if prompt { step = p.due(now - 0.003) } else { step = p.tick(now, refreshAt: screenTime) } // prompt: drawn at its due time, on glass at the first refresh 3 ms or more later
+    if let s = step { let pos = Double(s.content) - 1 + s.t; if now > 2 { res.shown += 1; if last >= 0, pos <= last { res.repeats += 1 }; positions.append(screenTime - lastSeen); if s.t > 0.999 { delays.append(now - s.arrival) } }; last = pos; lastSeen = screenTime }
+    screenTime += stretch > 0 && w.next() < stretch ? 2.5 / screen : 1 / screen // ProMotion holds a refresh for 20.8 ms now and then
   }
   res.skips = p.skipped; let usual = positions.sorted()[positions.count / 2]; res.worst = positions.max()! * 1000
   res.evenness = Double(positions.filter { abs($0 - usual) < 0.0005 }.count) / Double(positions.count); res.delay = delays.reduce(0, +) / Double(delays.count) * 1000; return res
@@ -61,6 +67,14 @@ func pacing() {
   t("60 fps game made 120", play(signal: 59.94, game: 59.94, screen: 120, rate: 120), fps: 119.8, even: 0.97, delay: 21)
   t("120 fps signal, 60 Hz", play(signal: 119.88, game: 119.88, screen: 60, rate: 60), fps: 59.9, even: 0.98, delay: 10, skips: 99999)
   t("motion filling off", play(signal: 59.94, game: 29.97, screen: 60, rate: 0), fps: 29.97, even: 0.98, delay: 19)
+  // Delay must never stay after a hiccup. Without one these run at 4.5, 8.6, 25 and 21 ms.
+  for (n, g, sc, limit) in [("60 fps game, 120 Hz", 59.94, 120.0, 7.0), ("60 fps game, 60 Hz", 59.94, 60, 13), ("GTA 6, 60 Hz", 29.97, 60, 30), ("GTA 6, 120 Hz", 29.97, 120, 26)] { let r = play(signal: 59.94, game: g, screen: sc, rate: 60, hiccups: 4); check(r.delay < limit, String(format: "busy computer, 50 ms hiccup every 4 s, %@: delay %.1f ms on average, %.1f shown/s", n, r.delay, Double(r.shown) / 58)) }
+  for (n, g, sc, limit) in [("60 fps game, 120 Hz", 59.94, 120.0, 7.0), ("GTA 6, 120 Hz", 29.97, 120, 24), ("GTA 6, 60 Hz", 29.97, 60, 28)] { let r = play(signal: 59.94, game: g, screen: sc, rate: 60, wobble: 0.006); check(r.delay < limit && r.evenness > 0.97, String(format: "screen callbacks up to 6 ms late, %@: delay %.1f ms, %.2f%% evenly spaced", n, r.delay, r.evenness * 100)) }
+  for (n, g, limit) in [("60 fps game", 59.94, 15.0), ("GTA 6", 29.97, 31.0)] { let r = play(signal: 59.94, game: g, screen: 120, rate: 60, stretch: 0.02); check(r.delay < limit, String(format: "ProMotion stretching refreshes, %@: delay %.1f ms, %.1f shown/s", n, r.delay, Double(r.shown) / 58)) }
+  print("Prompt mode, 120 Hz screens") // a stretched refresh is the screen's own 20.8 ms: nothing can appear during it
+  func q(_ n: String, _ limit: Double, _ r: Result) { check(r.delay < limit && r.evenness > (n.contains("stretched") ? 0.90 : 0.93) && r.worst < 34 + (n.contains("hiccup") ? 34 : n.contains("stretched") ? 8 : 0), String(format: "%@: %.1f shown/s, %.2f%% evenly spaced, worst wait %.1f ms, delay %.1f ms", n, Double(r.shown) / 58, r.evenness * 100, r.worst, r.delay)) }
+  q("60 fps game", 9, play(signal: 59.94, game: 59.94, screen: 120, rate: 60, prompt: true)); q("GTA 6", 26, play(signal: 59.94, game: 29.97, screen: 120, rate: 60, prompt: true)); q("GTA 6 at 120", 34, play(signal: 59.94, game: 29.97, screen: 120, rate: 120, prompt: true))
+  q("60 fps game, hiccup every 4 s", 10, play(signal: 59.94, game: 59.94, screen: 120, rate: 60, hiccups: 4, prompt: true)); q("GTA 6, stretched refreshes", 27, play(signal: 59.94, game: 29.97, screen: 120, rate: 60, stretch: 0.02, prompt: true))
   let d = play(signal: 59.94, game: 29.97, screen: 60, rate: 60, dips: true); check(d.worst < 51 && Double(d.shown) / 58 > 56, String(format: "game dips to 20 fps: still %.1f shown/s, worst wait %.1f ms", Double(d.shown) / 58, d.worst))
 }
 

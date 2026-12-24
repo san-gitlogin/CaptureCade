@@ -11,13 +11,13 @@ final class Model: ObservableObject {
   @Published private(set) var choices: [Mode] = []
   @Published private(set) var cards: [Card] = []
   @Published private(set) var hint: Hint?
-  @Published var volume = 1.0 { didSet { sound.volume = Float(volume); keep("volume", volume) } }
-  @Published var muted = false { didSet { sound.muted = muted } }
-  @Published var fill = Fill.sixty { didSet { player.rate = fill.rate; keep("fill", fill.rawValue) } }
-  @Published var lowDelay = true { didSet { player.lowDelay = lowDelay; keep("lowDelay", lowDelay) } }
-  @Published var metalFX = false { didSet { player.metalFX = metalFX; keep("metalFX", metalFX) } }
-  @Published var swapSides = false { didSet { sound.swapSides = swapSides; keep("swapSides", swapSides) } }
-  @Published var colours = Engine.Colours.automatic { didSet { player.engine.colours = colours; player.redraw(); keep("colours", colours.rawValue) } }
+  @Published var volume = 1.0 { didSet { let v = Float(volume); sound.change { $0.volume = v }; keep("volume", volume) } }
+  @Published var muted = false { didSet { let m = muted; sound.change { $0.muted = m } } }
+  @Published var fill = Fill.sixty { didSet { player.settings.rate = fill.rate; keep("fill", fill.rawValue) } }
+  @Published var lowDelay = true { didSet { player.lowDelay = lowDelay; pace(); keep("lowDelay", lowDelay) } }
+  @Published var metalFX = false { didSet { player.settings.metalFX = metalFX; keep("metalFX", metalFX) } }
+  @Published var swapSides = false { didSet { let w = swapSides; sound.change { $0.swapSides = w }; keep("swapSides", swapSides) } }
+  @Published var colours = Engine.Colours.automatic { didSet { player.settings.colours = colours; keep("colours", colours.rawValue) } }
   @Published private(set) var details = ""
   @Published var showDetails = false
 
@@ -28,6 +28,8 @@ final class Model: ObservableObject {
   private let store: UserDefaults?, simulated: Bool
   private var order: [Mode] = [], attempt = 0, run = 0, firstFrame = false, trouble = 0, activity: NSObjectProtocol?, timer: Timer?, blackSince: Date?, sawPicture = false, retry: DispatchWorkItem?
   private(set) var history: [Player.Report] = []
+  /// Tests keep every second; a person playing for hours must not.
+  var measuring = false
 
   init(player: Player, source: CardSource, store: UserDefaults?) {
     self.player = player; self.source = source; self.store = store; simulated = source is SimCard
@@ -35,7 +37,10 @@ final class Model: ObservableObject {
       s.register(defaults: ["volume": 1.0, "fill": 1, "lowDelay": true]); volume = s.double(forKey: "volume"); fill = Fill(rawValue: s.integer(forKey: "fill")) ?? .sixty; lowDelay = s.bool(forKey: "lowDelay")
       swapSides = s.bool(forKey: "swapSides"); metalFX = s.bool(forKey: "metalFX"); colours = .init(rawValue: s.integer(forKey: "colours")) ?? .automatic
     }
-    sound.volume = Float(volume); sound.swapSides = swapSides; player.rate = fill.rate; player.lowDelay = lowDelay; player.metalFX = metalFX; player.engine.colours = colours
+    let v = Float(volume), w = swapSides; sound.change { $0.volume = v; $0.swapSides = w }
+    player.settings = Player.Settings(rate: fill.rate, metalFX: metalFX, colours: colours); player.lowDelay = lowDelay; pace()
+    source.onFrame = { [player] b, t, r in player.submit(b, at: t, run: r) }
+    player.onFirst = { [weak self] r in self?.arrived(r) }
     source.onCards = { [weak self] in self?.look() }
     source.onTrouble = { [weak self] m in self?.recover(m) }
     source.onSound = { [sound] l, d, n in sound.feed(l, d, frames: n) }
@@ -44,6 +49,9 @@ final class Model: ObservableObject {
     NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in self?.heat() }
     heat()
   }
+  /// The most pictures the current screen can show each second.
+  var screenRate = 60 { didSet { pace() } }
+  private func pace() { player.settings.prompt = lowDelay && screenRate >= 100 }
   private func keep(_ k: String, _ v: Any) { store?.set(v, forKey: k) }
   private func heat() {
     let t = ProcessInfo.processInfo.thermalState, low = ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -65,16 +73,21 @@ final class Model: ObservableObject {
   }
   func open(_ c: Card, _ forced: Mode? = nil) {
     if !simulated {
-      switch AVCaptureDevice.authorizationStatus(for: .video) {
-      case .authorized: break
-      case .notDetermined: phase = .permission; AVCaptureDevice.requestAccess(for: .video) { _ in AVCaptureDevice.requestAccess(for: .audio) { _ in DispatchQueue.main.async { self.open(c, forced) } } }; return
-      default: phase = .blocked; return }
+      func state(_ t: AVMediaType) -> Access { switch AVCaptureDevice.authorizationStatus(for: t) { case .authorized: .yes; case .notDetermined: .open; default: .no } }
+      let step = Access.next(camera: state(.video), microphone: state(.audio))
+      switch step {
+      case .go: break
+      case .blocked: phase = .blocked; return
+      case .askCamera, .askMicrophone:
+        guard phase != .permission || asking != step else { return } // already on the screen
+        phase = .permission; asking = step; AVCaptureDevice.requestAccess(for: step == .askCamera ? .video : .audio) { _ in DispatchQueue.main.async { self.asking = nil; self.open(c, forced) } }; return
+      }
     }
     let all = source.modes(c), saved = store?.string(forKey: "mode \(c.name)"); choices = Mode.choices(all); order = Mode.ranked(all)
     if let want = forced ?? choices.first(where: { $0.label == saved }), let i = order.firstIndex(where: { $0.label == want.label }) { order.insert(order.remove(at: i), at: 0) }
     guard !order.isEmpty else { phase = .noPicture; return }
     if c.kind == .unsure || cards.count > 1 { keep("card", c.id) }
-    card = c; attempt = 0; sound.mislabelled = c.soundIsMislabelledStereo
+    card = c; attempt = 0; sound.change { $0.mislabelled = c.soundIsMislabelledStereo }
     Log.write("card \(c.name) [\(String(format: "%04x:%04x", c.vendor, c.product))] slow link: \(source.slowLink(c)); offers \(choices.map(\.label).joined(separator: ", "))")
     begin()
   }
@@ -84,9 +97,8 @@ final class Model: ObservableObject {
 
   private func begin() {
     guard let c = card else { return }; run += 1; let me = run, m = order[min(attempt, order.count - 1)]
-    retry?.cancel(); firstFrame = false; sawPicture = false; blackSince = nil; if hint != .heat { hint = nil }; mode = m; phase = .starting; player.reset(); sound.stop()
-    source.onFrame = { [weak self] b, t in guard let self else { return }; self.player.submit(b, at: t); if !self.firstFrame { self.firstFrame = true; DispatchQueue.main.async { self.arrived(me) } } }
-    source.start(c, m) { [weak self] e in DispatchQueue.main.async { guard let self, self.run == me else { return }; if let e { self.recover(e) } } }
+    retry?.cancel(); firstFrame = false; sawPicture = false; blackSince = nil; if hint != .heat { hint = nil }; mode = m; phase = .starting; sound.stop()
+    source.start(c, m, run: me) { [weak self] e in DispatchQueue.main.async { guard let self, self.run == me else { return }; if let e { self.recover(e) } } }
     // Some cards list modes they cannot deliver. No picture in four seconds: try the next size.
     DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
       guard let self, self.run == me, !self.firstFrame, self.phase == .starting else { return }
@@ -95,7 +107,7 @@ final class Model: ObservableObject {
     }
   }
   private func arrived(_ r: Int) {
-    guard r == run else { return }; phase = .playing; trouble = 0
+    guard r == run else { return }; firstFrame = true; phase = .playing; trouble = 0
     if activity == nil { activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled, .latencyCritical], reason: "Showing a game") }
     if !simulated, AVCaptureDevice.authorizationStatus(for: .audio) == .denied { hint = .silent }
     else if let c = card, source.slowLink(c), !choices.contains(where: { $0.height >= 1080 && $0.rate > 55 }) { hint = .slowPort }
@@ -105,26 +117,27 @@ final class Model: ObservableObject {
     let w = DispatchWorkItem { [weak self] in guard let self, let c = self.card, self.source.cards().contains(c) else { return }; self.begin() }; retry = w
     DispatchQueue.main.asyncAfter(deadline: .now() + min(8, 0.5 * pow(2, Double(trouble - 1))), execute: w)
   }
-  private func close() { run += 1; retry?.cancel(); source.stop(); sound.stop(); player.reset(); card = nil; mode = nil; hint = nil; if let a = activity { ProcessInfo.processInfo.endActivity(a); activity = nil } }
+  private func close() { run += 1; retry?.cancel(); source.stop(); sound.stop(); card = nil; mode = nil; hint = nil; if let a = activity { ProcessInfo.processInfo.endActivity(a); activity = nil } }
   func quit() { close() }
   func dismissHint() { hint = nil; blackSince = .distantFuture }
 
   // MARK: Once a second
 
   private func second() {
-    let r = player.take(); if simulated { history.append(r) }
+    let r = player.take(); if measuring { history.append(r) }
     guard phase == .playing || phase == .noPicture else { return }
     if r.frames == 0, phase == .playing { stillness += 1; if stillness == 3 { recover("no frames for three seconds") } } else { stillness = 0; if r.frames > 0, phase == .noPicture { phase = .playing } }
     // Copy protection shows up as a perfectly black, silent picture.
-    if player.brightest > 24 || sound.heardSomething { sawPicture = true; if hint == .black { hint = nil } }
+    let sig = player.signal, snd = sound.state
+    if sig.brightest > 26 || snd.heard { sawPicture = true; if hint == .black { hint = nil } }
     if !sawPicture, r.frames > 0 { if blackSince == nil { blackSince = Date() } else if let b = blackSince, Date().timeIntervalSince(b) > 5, hint == nil || hint == .slowPort { hint = .black } }
     let mid = { (v: [Double]) in v.isEmpty ? 0 : v.sorted()[v.count / 2] }, d = mid(r.delay)
     if d > 0 { sound.follow(pictureDelay: d) }
-    if showDetails || simulated || logged < 40 {
-      let (s, out) = sound.state
-      details = String(format: "%d in · %d new · %d shown · %d filled in · %d dropped\npicture %.0f ms · sound %.0f ms · %@\ngraphics %.0f%% · %@ %@", r.frames, r.new, r.shown.count, r.made, r.dropped, d, s.delayMs + out, sound.format.isEmpty ? "no sound" : sound.format, r.gpu * 100, player.code, player.level == .full ? "full quality" : "\(player.level)")
-      if !simulated { logged += 1; if logged < 40 { Log.write(details.replacingOccurrences(of: "\n", with: " · ") + " · gaps \(s.gaps) · brightest \(player.brightest) · range \(player.engine.fullRange ? "full" : "tv")") } }
+    if showDetails || logged < 40 {
+      let s = snd.core, out = snd.outputMs
+      details = String(format: "%d in · %d new · %d shown · %d filled in · %d dropped\npicture %.0f ms · sound %.0f ms · %@\ngraphics %.0f%% · %@ %@", r.frames, r.new, r.shown.count, r.made, r.dropped, d, s.delayMs + out, snd.format.isEmpty ? "no sound" : snd.format, r.gpu * 100, sig.code, player.level == .full ? "full quality" : "\(player.level)")
+      if !simulated { logged += 1; if logged < 40 { Log.write(details.replacingOccurrences(of: "\n", with: " · ") + " · gaps \(s.gaps) · brightest \(sig.brightest) · range \(sig.fullRange ? "full" : "tv")") } }
     }
   }
-  private var stillness = 0, logged = 0
+  private var asking: Access.Step?, stillness = 0, logged = 0
 }

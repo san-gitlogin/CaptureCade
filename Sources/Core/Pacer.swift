@@ -10,7 +10,7 @@ struct Pacer<Content> {
   var refresh = 1.0 / 60
   private(set) var signal = 1.0 / 60
   private(set) var skipped = 0
-  private var queue: [Step] = [], lastFrame = 0.0, lastNew = 0.0, lastDue = 0.0, lastShown = 0.0, earlySince = 0.0, sooner = false
+  private var queue: [Step] = [], lastFrame = 0.0, lastNew = 0.0, lastDue = 0.0, lastShown = 0.0, since = 0.0, least = Double.infinity, patience = 0.12, lastJump = -10.0, catchUp = false
 
   /// Every captured frame, repeated or not: learns the signal's rate.
   mutating func heard(_ now: Double) {
@@ -34,20 +34,36 @@ struct Pacer<Content> {
   /// The picture for this refresh, or nil to leave the last one up.
   ///
   /// Even spacing comes first: a picture that is ready early waits for its turn, because two short waits and a long one
-  /// look worse than the same number of pictures spread evenly. When pictures have been comfortably early for a second,
-  /// the whole schedule moves one refresh sooner, once, so waiting never turns into lasting delay.
-  mutating func tick(_ now: Double) -> Step? {
+  /// look worse than the same number of pictures spread evenly. But waiting must never become lasting delay. After a
+  /// hiccup every picture arrives "comfortably early"; as soon as that is clear, jump once to the newest one.
+  /// `refreshAt` is the screen's own time for this refresh. Spacing is measured on it, never on when the callback
+  /// happened to run: a callback 4 ms late would otherwise cost the next picture a whole refresh.
+  mutating func tick(_ now: Double, refreshAt vsync: Double) -> Step? {
     var ready = 0; while ready < queue.count, queue[ready].due <= now + 0.001 { ready += 1 }
     guard ready > 0 else { return nil }
-    // More pictures than refreshes (120 fps into a 60 Hz screen): the newest one, always.
-    if ready > 1, queue[ready - 1].due - queue[ready - 2].due < refresh * 0.75 { return take(ready - 1, now) }
-    if ready > 2 { return take(ready - 2, now) }
-    if sooner, ready == 2 { sooner = false; return take(1, now) }
-    let apart = queue[0].due - lastDue
-    if apart < 0.11, now < lastShown + (max(1, (apart / refresh).rounded()) - 0.5) * refresh { if sooner { sooner = false } else { return nil } }
     let slack = min(0.003, refresh * 0.3)
-    if now - queue[0].due > refresh + slack { if earlySince == 0 { earlySince = now } else if now - earlySince > 1 { earlySince = 0; sooner = true } } else { earlySince = 0 }
-    return take(0, now)
+    if catchUp { // the newest picture that has some margin, so the next one is not late again
+      catchUp = false; var i = ready - 1; while i > 0, now - queue[i].due < slack { i -= 1 }; return take(i, vsync)
+    }
+    // More pictures than refreshes (120 fps into a 60 Hz screen): the newest one, always.
+    if ready > 1, queue[ready - 1].due - queue[ready - 2].due < refresh * 0.75 { return take(ready - 1, vsync) }
+    if ready > 3 { return take(ready - 2, vsync) }
+    let apart = queue[0].due - lastDue
+    if apart < 0.11, vsync < lastShown + (max(1, (apart / refresh).rounded()) - 0.5) * refresh { return nil }
+    let age = now - queue[0].due; least = min(least, age)
+    if since == 0 { since = now }
+    if now - since > patience {
+      if least > refresh + slack { // jumping twice in short order means the source really is this uneven: be slower to jump
+        patience = now - lastJump < 1 ? min(0.4, patience * 1.5) : 0.12; lastJump = now; catchUp = true }
+      since = now; least = .infinity
+    }
+    return take(0, vsync)
   }
-  private mutating func take(_ i: Int, _ now: Double) -> Step { let s = queue[i]; skipped += i; queue.removeFirst(i + 1); lastDue = s.due; lastShown = now; return s }
+  /// On fast screens there is no need to wait for refreshes: each picture goes out at its own moment, and if two are due
+  /// the older one is history. Delay cannot build up this way.
+  var nextDue: Double? { queue.first?.due }
+  mutating func due(_ now: Double) -> Step? {
+    guard let i = queue.lastIndex(where: { $0.due <= now + 0.0002 }) else { return nil }; return take(i, now)
+  }
+  private mutating func take(_ i: Int, _ vsync: Double) -> Step { let s = queue[i]; skipped += i; queue.removeFirst(i + 1); lastDue = s.due; lastShown = vsync; return s }
 }

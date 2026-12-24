@@ -30,13 +30,13 @@ final class PadController: UIViewController {
     // Input from the card, output to the speakers or headphones, small buffers.
     let s = AVAudioSession.sharedInstance(); try? s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP, .mixWithOthers]); try? s.setPreferredIOBufferDuration(0.005); try? s.setActive(true)
     #endif
-    model = Model(player: player, source: sim ?? Capture(), store: sim == nil ? .standard : nil); model.sound.silentOutput = sim != nil
+    model = Model(player: player, source: sim ?? Capture(), store: sim == nil ? .standard : nil); let quiet = sim != nil; model.sound.change { $0.silentOutput = quiet }; model.screenRate = UIScreen.main.maximumFramesPerSecond
     let h = UIHostingController(rootView: PadRoot(shell: shell, model: model, rate: UIScreen.main.maximumFramesPerSecond)); h.view.backgroundColor = .clear; addChild(h); h.view.frame = view.bounds; h.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]; view.addSubview(h.view); h.didMove(toParent: self)
     let t = UITapGestureRecognizer(target: self, action: #selector(tapped)); t.cancelsTouchesInView = false; view.addGestureRecognizer(t)
     player.attach(CADisplayLink(target: player!, selector: #selector(Player.tick(_:)))); UIApplication.shared.isIdleTimerDisabled = true; if a.contains("--controls") { shell.controls = true }
-    for (n, on) in [(UIApplication.didEnterBackgroundNotification, false), (UIApplication.willEnterForegroundNotification, true)] { NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in self?.player.visible = on } }
-    model.look()
-    if let i = a.firstIndex(of: "--seconds") { DispatchQueue.main.asyncAfter(deadline: .now() + Double(a[i + 1])!) { let r = self.model.history.dropFirst(2); print("ipad shell: phase \(self.model.phase) in \(r.map(\.frames).reduce(0, +)) shown \(r.map { $0.shown.count }.reduce(0, +)) filled \(r.map(\.made).reduce(0, +)) dropped \(r.map(\.dropped).reduce(0, +)) seconds \(r.count)"); fflush(stdout); exit(0) } }
+    for (n, on) in [(UIApplication.didEnterBackgroundNotification, false), (UIApplication.willEnterForegroundNotification, true)] { NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in self?.player.settings.visible = on } }
+    model.measuring = sim != nil; model.look()
+    if let i = a.firstIndex(of: "--seconds") { DispatchQueue.main.asyncAfter(deadline: .now() + Double(a[i + 1])!) { let r = self.model.history.dropFirst(2); print("ipad shell: phase \(self.model.phase) in \(r.map(\.frames).reduce(0, +)) drawn \(r.map(\.drawn).reduce(0, +)) shown \(r.map { $0.shown.count }.reduce(0, +)) filled \(r.map(\.made).reduce(0, +)) dropped \(r.map(\.dropped).reduce(0, +)) seconds \(r.count)"); fflush(stdout); exit(0) } }
   }
   @objc private func tapped() { shell.controls = true; hide?.cancel(); let w = DispatchWorkItem { [weak self] in self?.shell.controls = false }; hide = w; DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: w) }
 }

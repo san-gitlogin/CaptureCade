@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""THE test command for Silicon Capture.
+
+  tests/run.py              everything that needs no card (about two minutes)
+  tests/run.py --quick      static + logic + pixels, no windows (what the commit hook runs)
+  tests/run.py --card       + the real capture card plugged into this Mac
+  tests/run.py --tier perf  one tier: static logic pixels stories chaos perf pad card
+  tests/run.py doctor       what this Mac can run, without running it
+
+Windows opened by tests float, take no focus, ignore the mouse and close themselves. Sound output is silent.
+A skipped tier is always named with its reason. Exit code 0 only when nothing failed.
+"""
+import argparse, json, os, plistlib, re, shutil, subprocess, sys, tempfile, time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+BUILD, REPORTS = ROOT / "build", ROOT / "tests" / ".reports"
+APP = "Silicon Capture.app/Contents/MacOS/SiliconCapture"
+CORE = ROOT / "Sources" / "Core"
+SWIFT = ["swiftc", "-O", "-parse-as-library", "-swift-version", "5", "-target", "arm64-apple-macos14.0", "-import-objc-header", str(CORE / "Native.h")]
+BUDGET = json.loads((ROOT / "tests" / "budgets.json").read_text())
+results = []  # (tier, name, ok, detail)
+
+
+def note(tier, name, ok, detail=""):
+    results.append((tier, name, ok, detail))
+    print(f"  {'ok  ' if ok else 'FAIL' if ok is False else 'skip'} {name}{': ' + detail if detail else ''}", flush=True)
+
+
+def sh(cmd, timeout=170, **kw):
+    return subprocess.run([str(c) for c in cmd], cwd=ROOT, capture_output=True, text=True, timeout=timeout, **kw)
+
+
+def compile_tool(out, sources):
+    obj = BUILD / f"{out}.native.o"
+    r = sh(["clang", "-O3", "-Wall", "-Werror", "-target", "arm64-apple-macos14.0", "-c", CORE / "Native.c", "-o", obj])
+    if r.returncode == 0:
+        r = sh(SWIFT + [str(CORE / f"{s}.swift") for s in sources] + [str(ROOT / "tests" / f"{out}.swift"), str(obj), "-o", str(BUILD / out)])
+    return "" if r.returncode == 0 else "\n".join(l for l in r.stderr.splitlines() if "error" in l)[:600] or r.stderr[:600]
+
+
+def build_app(folder, san=""):
+    r = sh([ROOT / "tools" / "build.sh", f"build/{folder}"], env={**os.environ, "SAN": san})
+    return "" if r.returncode == 0 and (BUILD / folder / APP).exists() else (r.stdout + r.stderr)[-800:]
+
+
+def play(args, folder="dev", seconds=6):
+    """Runs the app with the simulated card and returns what it measured."""
+    r = sh([BUILD / folder / APP, *args.split(), "--seconds", seconds], timeout=seconds + 40)
+    m = re.search(r"^RESULT (\{.*\})$", r.stdout, re.M)
+    return (json.loads(m[1]) if m else {}), r
+
+
+# ---------------------------------------------------------------- tiers
+
+def static():
+    """Promises that can be checked by reading."""
+    text = {p: p.read_text() for p in ROOT.rglob("*") if p.suffix in {".swift", ".c", ".h", ".metal", ".md", ".sh", ".py", ".json"} and "build" not in p.parts and ".git" not in p.parts and ".reports" not in p.parts}
+    decisions = (ROOT / "docs" / "DECISIONS.md").read_text()
+    everything = "\n".join(t for p, t in text.items() if "tests" in p.parts)
+    missing = [f"{b.splitlines()[0]}: {g}" for b in decisions.split("\n## ")[1:] for g in (re.findall(r"^- `([^`]+)`", b, re.M) or ["names no guard"]) if g not in everything]
+    note("static", "every decision still has its tests", not missing, "; ".join(missing)[:400])
+    version = (ROOT / "VERSION").read_text().strip()
+    note("static", "the version is in the changelog", f"## {version}" in (ROOT / "CHANGELOG.md").read_text(), version)
+    links = [f"{p.relative_to(ROOT)} -> {l}" for p, t in text.items() if p.suffix == ".md" for l in re.findall(r"\]\((?!https?:|#|mailto:)([^)#]+)", t) if not (p.parent / l).exists()]
+    note("static", "links in the documents work", not links, ", ".join(links)[:300])
+    calls = [p.name for p, t in text.items() if "Sources" in p.parts and re.search(r"URLSession|NWConnection|CFSocket|import Network\b", t)]
+    note("static", "the app never talks to the network", not calls, ", ".join(calls))
+    device = [p.name for p, t in text.items() if "Sources" in p.parts and "AudioObjectSetPropertyData" in t]
+    note("static", "the app never changes system sound settings", not device, ", ".join(device))
+    names = [p.name for p, t in text.items() if "Sources" in p.parts and re.search(r'"(M[1-9]|A1[0-9])\b', t)]
+    note("static", "no code depends on the name of a chip", not names, ", ".join(names))
+    secret = [str(p.relative_to(ROOT)) for p in ROOT.rglob("*") if p.suffix in {".p12", ".pem", ".keychain-db"} and "build" not in p.parts]
+    note("static", "no keys in the project", not secret, ", ".join(secret))
+
+
+def tool(tier, sources):
+    err = compile_tool(tier, sources)
+    if err: note(tier, "compiles", False, err); return
+    r = sh([BUILD / tier])
+    for line in r.stdout.splitlines():
+        if line.startswith(("  ok", "  FAIL")): note(tier, line[7:].strip(), line.startswith("  ok"))
+    if not re.search(r"^(LOGIC|PIXELS) (PASS|FAIL)", r.stdout, re.M): note(tier, "ran to the end", False, (r.stderr or f"exit {r.returncode}")[-300:])
+
+
+def logic(): tool("logic", ["Cards", "Pacer", "Governor"])
+def pixels(): tool("pixels", ["Engine", "Scene"])
+
+
+# name, arguments, seconds, what must be true at the end
+STORIES = [
+    ("nothing plugged in: says so and rests", "--sim none", 5, lambda r: r["phase"] == "waiting" and r["cpu"] < 6),
+    ("an unknown device is asked about", "--sim unsure", 4, lambda r: r["phase"] == "ask"),
+    ("PS5 with a 30 fps game", "--sim ps5", 7, lambda r: r["phase"] == "playing" and r["shown"] > 57 and r["filled"] > 27 and r["soundGaps"] == 0),
+    ("the same on a 60 Hz screen's timing", "--sim ps5 --slowscreen", 7, lambda r: r["shown"] > 57 and r["filled"] > 27),
+    ("a 60 fps game is left alone", "--sim ps5 --game 60", 6, lambda r: r["shown"] > 57 and r["filled"] < 1),
+    ("smooth motion off", "--sim ps5 --fill 0", 6, lambda r: 27 < r["shown"] < 33 and r["filled"] < 1),
+    ("4K card in a smaller window", "--sim 4k", 7, lambda r: r["shown"] > 56 and r["width"] == 3840),
+    ("HDR signal", "--sim hdr", 6, lambda r: r["shown"] > 56 and r["layout"] == "x420"),
+    ("card on a USB 2 port: plays and explains", "--sim usb2", 6, lambda r: r["phase"] == "playing" and r["hint"] == "slowPort"),
+    ("black picture: explains after five seconds", "--sim black", 9, lambda r: r["hint"] == "black" and r["phase"] == "playing"),
+    ("card sends nothing: tries other modes, then says so", "--sim silent", 15, lambda r: r["phase"] == "noPicture"),
+    ("unplugged and plugged back in", "--sim replug", 11, lambda r: r["phase"] == "playing" and r["shown"] > 25),
+    ("card pauses 60 ms again and again: delay does not build up", "--sim ps5 --stalls", 9, lambda r: r["phase"] == "playing" and r["wait95"] < 12 and r["shown"] > 45),
+    ("window dragged through sixty sizes", "--sim ps5 --resize", 9, lambda r: r["phase"] == "playing" and r["shown"] > 45),
+] + [(f"broken frames and odd sound, kind {k}", f"--sim ps5 --strange {k}", 6, lambda r: r["phase"] == "playing" and r["shown"] > 20) for k in range(7)]
+
+
+def stories():
+    def one(s):
+        r, p = play(s[1], seconds=s[2]); return s, r, p
+    again = []
+    with ThreadPoolExecutor(4) as pool:
+        for s, r, p in pool.map(one, STORIES):
+            if r and s[3](r): note("stories", s[0], True)
+            else: again.append(s)
+    for s in again:  # four at once share one graphics chip; judge a failure alone before believing it
+        s, r, p = one(s); good = bool(r) and s[3](r)
+        keep = ("phase", "hint", "shown", "filled", "wait95", "soundGaps", "cpu", "layout")
+        note("stories", s[0], good, "passed when run alone" if good else (json.dumps({k: round(v, 1) if isinstance(v, float) else v for k, v in r.items() if k in keep}) if r else f"exit {p.returncode} {p.stderr[-200:]}"))
+
+
+def chaos():
+    """Random unplugs, mode changes, broken frames, resizes, stalls: eight a second, under the thread and memory checkers."""
+    with ThreadPoolExecutor(2) as pool: errs = list(pool.map(lambda a: build_app(*a), [("tsan", "thread"), ("asan", "address,undefined")]))
+    for e in filter(None, errs): note("chaos", "builds with checkers", False, e); return
+    seed = int(time.time()) % 100000
+    jobs = [("tsan", 1), ("tsan", seed), ("asan", 2), ("asan", seed + 1)]
+    def one(j): return j, *play(f"--sim ps5 --chaos {j[1]}", folder=j[0], seconds=18)
+    with ThreadPoolExecutor(4) as pool:
+        for (kind, sd), r, p in pool.map(one, jobs):
+            bad = sorted(set(re.findall(r"SUMMARY: (.*)|runtime error: (.*)", p.stdout + p.stderr)))
+            (REPORTS / f"chaos-{kind}-{sd}.txt").write_text(p.stdout + p.stderr)
+            note("chaos", f"{'threads' if kind == 'tsan' else 'memory'}, seed {sd}", not bad and p.returncode == 0 and r.get("phase") == "playing", f"{r.get('events', 0)} events" if not bad else f"{len(bad)} findings: {bad[0]}"[:300])
+
+
+def busy():
+    """How much processor everything else is using. Timing on a busy Mac says little about the app."""
+    out = sh(["ps", "-Aceo", "pcpu,comm"]).stdout.splitlines()[1:]
+    return sum(float(l.split()[0]) for l in out if "SiliconCapture" not in l and "ps" != l.split(None, 1)[1])
+
+
+def judge(tier, name, r, budget):
+    over = [f"{k} {r.get(k, 0):.1f} (allowed {'at least' if v[0] == '>' else 'at most'} {v[1]})" for k, v in budget.items() if (r.get(k, 0) < v[1] if v[0] == ">" else r.get(k, 1e9) > v[1])]
+    load = busy() if over else 0
+    if over and load > 90: note(tier, name, None, f"this Mac is busy ({load:.0f}% of a core elsewhere), measured " + "; ".join(over)); return r
+    note(tier, name, not over, "; ".join(over) or ", ".join(f"{k} {r[k]:.1f}" for k in budget))
+    return r
+
+
+def perf():
+    """One at a time, on a quiet machine. A miss is measured once more before it counts; both numbers are kept."""
+    out = {}
+    for name, b in BUDGET["app"].items():
+        r, _ = play(b["args"], seconds=b["seconds"])
+        if not r: note("perf", name, False, "no result"); continue
+        r["growth"] = r["mem"] - r["memEarly"]; miss = any((r[k] < v[1] if v[0] == ">" else r[k] > v[1]) for k, v in b["budget"].items())
+        if miss: first = r; r, _ = play(b["args"], seconds=b["seconds"]); r["growth"] = r["mem"] - r["memEarly"]; r["first try"] = {k: first[k] for k in b["budget"]}
+        out[name] = judge("perf", name, r, b["budget"])
+    err = compile_tool("race", ["Engine", "Player", "Pacer", "Governor"])
+    if err: note("perf", "race compiles", False, err)
+    else:
+        def race(who):
+            t = sh([BUILD / "race", who], timeout=40).stdout; m = re.search(r"delay p50 ([\d.]+) p95 ([\d.]+)", t); return (float(m[1]), float(m[2])) if m else None
+        a, o = race("apple"), race("ours")
+        if not a or not o: note("perf", "race against Apple's video layer", None, "this terminal may not record the screen (System Settings, Privacy, Screen Recording)")
+        else:
+            if o[0] - a[0] > BUDGET["race"]["behindApple"] or o[1] > BUDGET["race"]["p95"]: a, o = race("apple") or a, race("ours") or o
+            out["race"] = {"apple": a, "ours": o}
+            note("perf", "race against Apple's video layer", o[0] - a[0] <= BUDGET["race"]["behindApple"] and o[1] <= BUDGET["race"]["p95"], f"ours {o[0]} ms (p95 {o[1]}), Apple {a[0]} ms (p95 {a[1]})")
+    (REPORTS / "perf.json").write_text(json.dumps(out, indent=1))
+
+
+def pad():
+    r = sh([ROOT / "tools" / "build_pad.sh"])
+    if r.returncode: note("pad", "iPad app compiles", False, (r.stdout + r.stderr)[-400:]); return
+    p = sh([BUILD / "Pad.app/Contents/MacOS/Pad", "--sim", "ps5", "--seconds", "6"], timeout=30)
+    m = re.search(r"phase (\w+) in (\d+) drawn (\d+)", p.stdout)
+    note("pad", "iPad app compiles and plays (Mac Catalyst, not a real iPad)", bool(m) and m[1] == "playing" and int(m[3]) > 180, m[0] if m else p.stderr[-200:])
+
+
+def card():
+    """The real card. Works without a console too: then the card's own black picture is what must arrive steadily."""
+    found = sh(["ioreg", "-p", "IOUSB", "-l", "-w0"]).stdout; known = re.findall(r'"idVendor" = (4057|1994|21325|13407|10549|7899)\b', found)
+    if not known: note("card", "real card", None, "no known capture card is plugged in"); return
+    out = Path(tempfile.mkdtemp()) / "card.txt"; app = BUILD / "dev" / "Silicon Capture.app"
+    if sh(["pgrep", "-x", "SiliconCapture"]).stdout.strip(): note("card", "real card", None, "the app is open and using it; close it and run again"); return
+    sh(["open", "-n", app, "--args", "--card-test", "--seconds", "14", "--out", out])
+    for _ in range(50):
+        time.sleep(0.5)
+        if out.exists(): break
+    if not out.exists(): sh(["pkill", "-f", "--", "--card-test"]); note("card", "real card", False, "no answer: is the camera question open on the screen?"); return
+    r = json.loads(out.read_text()[7:]); (REPORTS / "card.json").write_text(json.dumps(r, indent=1))
+    rate = float(re.search(r"(\d+) fps", r["mode"])[1]) if r["mode"] else 0
+    note("card", f"{r['card']} opens by itself", r["phase"] == "playing", r["mode"] or r["phase"])
+    note("card", "every frame arrives", r["in"] > rate * 0.985, f"{r['in']:.1f} of {rate:.0f} a second, longest wait {r['arrivalMax']:.0f} ms")
+    note("card", "none are dropped", r["dropped"] == 0, f"{r['dropped']:.0f}")
+    note("card", "sound is connected", bool(r["sound"]), r["sound"] or "none: allow the microphone for Silicon Capture (its log says why)")
+    if r["sound"]: note("card", "sound without gaps", r["soundGaps"] == 0, f"{r['soundGaps']} gaps, {r['soundDelay']:.0f} ms")
+    if r["brightest"] < 27: note("card", "a game on the screen", None, "the card sends black: no console connected, or HDCP is on")
+    else: note("card", "a game on the screen", r["shown"] > 55, f"{r['new']:.0f} new a second, {r['shown']:.0f} shown, {r['delay50']:.0f} ms")
+
+
+TIERS = {"static": static, "logic": logic, "pixels": pixels, "stories": stories, "chaos": chaos, "perf": perf, "pad": pad, "card": card}
+
+
+def doctor():
+    for name, ok in [("swift and clang (xcode-select --install)", shutil.which("swiftc") and shutil.which("clang")), ("Apple Silicon", os.uname().machine == "arm64"), ("signing identity (~/.siliconcapture-signing)", (Path.home() / ".siliconcapture-signing" / "dev.keychain-db").exists()),
+                     ("build folder reachable (it is a link to the SSD)", BUILD.exists()), ("installed in Applications", Path("/Applications/Silicon Capture.app").exists()), ("Xcode, only for a real iPad", shutil.which("xcodebuild") and sh(["xcodebuild", "-version"]).returncode == 0)]:
+        print(f"  {'yes' if ok else 'no '}  {name}")
+
+
+def main():
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("what", nargs="?"); a.add_argument("--quick", action="store_true"); a.add_argument("--card", action="store_true"); a.add_argument("--tier", action="append", choices=TIERS); o = a.parse_args()
+    if o.what == "doctor": return doctor()
+    if BUILD.is_symlink() and not BUILD.exists(): sys.exit("The build folder links to the SSD, which is not connected. Connect it, or replace the link: rm build && mkdir build")
+    BUILD.mkdir(exist_ok=True); REPORTS.mkdir(exist_ok=True); start = time.time()
+    tiers = o.tier or (["static", "logic", "pixels"] if o.quick else [t for t in TIERS if t != "card" or o.card])
+    if {"stories", "perf", "card"} & set(tiers):
+        err = build_app("dev")
+        if err: note("build", "the app builds", False, err); tiers = []
+    for t in tiers:
+        print(t.upper(), flush=True); s = time.time()
+        try: TIERS[t]()
+        except Exception as e: note(t, "tier finished", False, f"{type(e).__name__}: {e}"[:300])
+        print(f"  ({time.time() - s:.0f} s)")
+    if "card" not in tiers and not o.quick and not o.tier: note("card", "real card", None, "not asked for: add --card")
+    failed, skipped = [r for r in results if r[2] is False], [r for r in results if r[2] is None]
+    rows = [f"| {t} | {sum(r[0] == t and r[2] is True for r in results)} | {sum(r[0] == t and r[2] is False for r in results)} | {sum(r[0] == t and r[2] is None for r in results)} |" for t in dict.fromkeys(r[0] for r in results)]
+    summary = "\n".join(["| tier | passed | failed | skipped |", "|---|---|---|---|", *rows, ""] + [f"- FAILED {r[0]}: {r[1]}: {r[3]}" for r in failed] + [f"- skipped {r[0]}: {r[1]}: {r[3]}" for r in skipped])
+    (REPORTS / "summary.md").write_text(summary + "\n"); print(f"\n{summary}\n{'FAILED' if failed else 'PASSED'} in {time.time() - start:.0f} s"); sys.exit(bool(failed))
+
+
+if __name__ == "__main__": main()

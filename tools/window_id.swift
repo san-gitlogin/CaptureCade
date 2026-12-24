@@ -1,3 +1,4 @@
+// Prints the window number of a process, for screenshots. Asks for no permission.
 import CoreGraphics
 import Foundation
 guard CGPreflightScreenCaptureAccess() else { print("none"); exit(0) }

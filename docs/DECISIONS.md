@@ -1,0 +1,102 @@
+# Decisions
+
+Why Silicon Capture behaves the way it does. Before changing a behaviour, read its entry. To go against one, add an
+entry that revises it and says why; never bend a test quietly. `tests/run.py` fails when a test named here is gone.
+
+## D-01 · 2026-12-24 · One click, no setup
+
+The app finds the card, the mode and the sound by itself. Every setting has a working default. **Why:** the owner:
+"basically with just single click I must be able to play GTA 6 from my PS5".
+
+- `nothing plugged in: says so and rests`
+- `unplugged and plugged back in`
+- `card sends nothing: tries other modes, then says so`
+
+## D-02 · 2026-12-24 · Only capture cards are opened
+
+macOS lists iPhones, webcams and virtual cameras in the same list. They are never opened; an unknown device is asked
+about. Sound comes from the card's own USB identity, never the Mac's microphone. **Why:** on the owner's Mac both
+iPhones appear as external cameras, and version 0.1 would have opened one.
+
+- `iPhones, webcams and virtual cameras never are`
+- `sound is matched by hardware, never the Mac's microphone`
+- `an unknown device is asked about`
+
+## D-03 · 2026-12-24 · Rates that divide 60 come first
+
+Consoles send 60 Hz. A 50 fps mode stutters forever, so 1080p30 beats 1080p50. **Why:** the owner's V-Z632 offers
+exactly that trap on a USB 2 port.
+
+- `V-Z632 on USB 2: 1080p30`
+- `MS2109: 1080p30`
+
+## D-04 · 2026-12-24 · Smooth motion fills 30 up to 60 by default
+
+GTA 6 runs at 30 on every console. In-between pictures cost half a game frame of delay (16.7 ms), which is why a
+60 fps game is left alone unless 120 is chosen, and why there is an Off.
+
+- `a 60 fps game is left alone`
+- `smooth motion off`
+- `scene cut: keeps a whole picture, never a mixture`
+- `around the crosshair`
+
+## D-05 · 2026-12-24 · Delay never builds up
+
+After any hiccup the delay returns to normal within a fraction of a second. Fast screens (100 Hz and up) show each
+picture at its own moment; slower ones follow the screen's ticks and choose the picture as late as possible.
+**Why:** measured, not guessed. A 50 ms hiccup, a late screen callback and ProMotion's stretched refreshes each left
+lasting lag in 0.2.
+
+- `busy computer, 50 ms hiccup every 4 s`
+- `screen callbacks up to 6 ms late`
+- `ProMotion stretching refreshes`
+- `card pauses 60 ms again and again: delay does not build up`
+
+## D-06 · 2026-12-24 · Two screen buffers, and a clock that keeps ProMotion at 120
+
+With three buffers the GTA 6 case took 35-38 ms to reach the screen, with two 21 ms, although a race under screen
+recording preferred three. Two buffers cost worst cases
+of 14-17 ms in that race (Apple 11-12), so its limit there is 18. The display clock keeps running even when it draws nothing: without it ProMotion drops to 60.
+
+- `GTA 6 case: 30 fps game, 1080p60 card`
+- `120 pictures a second`
+- `race against Apple's video layer`
+
+## D-07 · 2026-12-24 · Own enlarger by default, MetalFX as an option
+
+On real footage reduced to 720p and enlarged again ours came closer to the original (36.6 dB against 35.4), for about a
+quarter of the graphics time and 125 MB less.
+
+- `4K card in a smaller window`
+
+## D-08 · 2026-12-24 · A light guest on any chip
+
+No code asks which chip this is. It watches whether pictures are ready in time and gives extras up in order. It never
+changes a system sound setting, never uses the network, and does no graphics work while its window is hidden.
+**Why:** the owner: "without anything that affects any other apps", down to a basic M1.
+
+- `no code depends on the name of a chip`
+- `the app never changes system sound settings`
+- `the app never talks to the network`
+- `a slow graphics chip (13 times the motion work)`
+
+## D-09 · 2026-12-24 · Threads share nothing without a lock
+
+Every capture run has a number; the capture thread owns what it learns and starts over when the number changes.
+**Why:** 0.2 passed every test, yet the thread checker found 27 warnings under random stress.
+
+- `Random unplugs, mode changes, broken frames, resizes, stalls`
+
+## D-10 · 2026-12-24 · Problems are explained in the person's words
+
+A black picture first asks about the console and cable, then HDCP: without a console the owner's card sends black too.
+
+- `black picture: explains after five seconds`
+- `card on a USB 2 port: plays and explains`
+
+## D-11 · 2026-12-24 · Camera and microphone are asked for separately
+
+Either question can be left open or refused alone. **Why:** on the owner's Mac the camera was allowed and the microphone
+never asked for, so the real card stayed silent. A refused microphone still plays the picture and says so.
+
+- `the microphone is asked for even when the camera was allowed long ago`

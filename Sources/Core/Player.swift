@@ -1,30 +1,51 @@
 import CoreVideo
 import Metal
 import QuartzCore
+#if canImport(AppKit) && !targetEnvironment(macCatalyst)
+import AppKit
+#endif
 
 /// Takes captured frames on one thread and puts pictures on screen from another, driven by the display's own clock.
 /// Nothing ever queues up behind a slow moment: the newest picture wins.
 final class Player: NSObject {
   let engine: Engine, layer = CAMetalLayer()
-  /// Tests only: repeats the GPU work this many extra times, to stand in for a slower chip.
-  var burden = 0
-  /// Most pictures per second to show. 0 leaves the game's own rate alone.
-  var rate = 60.0 { didSet { lock.withLock { pacer.clear() } } }
-  var lowDelay = true { didSet { sync() } }
-  /// Apple's enlarger: a slightly different look for about five times the graphics work and 125 MB.
-  var metalFX = false { didSet { redraw() } }
-  /// Off while nobody can see the window: no GPU work at all.
-  var visible = true { didSet { lock.withLock { pacer.clear() }; clock?.isPaused = !visible } }
-  var onSize: ((Int, Int) -> Void)?
-
-  struct Report {
-    var frames = 0, new = 0, repeats = 0, made = 0, dropped = 0, shown: [Double] = [], delay: [Double] = [], gpu = 0.0, late = 0, arrivals: [Double] = []
+  /// What the person or the system can change at any moment. Crosses threads only through `lock`.
+  struct Settings: Equatable {
+    /// Most pictures per second to show. 0 leaves the game's own rate alone.
+    var rate = 60.0
+    /// Apple's enlarger: a slightly different look for about five times the graphics work and 125 MB.
+    var metalFX = false, colours = Engine.Colours.automatic
+    /// Off while nobody can see the window: no GPU work at all.
+    var visible = true
+    /// Fast screen and lowest delay: send each picture at its own moment instead of at the screen's ticks.
+    var prompt = false
+    /// Tests only: repeats the GPU work this many extra times, to stand in for a slower chip.
+    var burden = 0
   }
-  private(set) var brightest = 0, level = Governor.Level.full, picture = (0, 0), code = ""
-  private var report = Report(), pacer = Pacer<Engine.Motion>(), governor = Governor(), lock = NSLock(), clock: CADisplayLink?
-  private let room = DispatchSemaphore(value: 2)
-  private var reference: [UInt8] = [], line = 0, seen = (0, 0, OSType(0)), typical = 0.0, lastNew = 0.0, darkFrames = 0, looked = 0
-  private var fit: (Int, Int)?, fitWanted: (Int, Int)?, fitSince = 0.0, ratio = 16.0 / 9, dynamic = Engine.Dynamic.standard, last: (Engine.Motion, Double)?
+  /// What the capture thread learned about the signal.
+  struct Signal { var width = 0, height = 0, ratio = 16.0 / 9, code = "", brightest = 0, fullRange = false }
+  struct Report { // counted since the last `take()`
+    var frames = 0, new = 0, repeats = 0, made = 0, drawn = 0, dropped = 0, shown: [Double] = [], delay: [Double] = [], waited: [Double] = [], gpu = 0.0, late = 0, arrivals: [Double] = []
+  }
+  private let lock = NSLock()
+  private var _settings = Settings(), _signal = Signal(), report = Report(), pacer = Pacer<Engine.Motion>(), governor = Governor(), last: (Engine.Motion, Double)?, fit: (Int, Int)?
+  var settings: Settings { get { lock.withLock { _settings } } set { let old: Settings = lock.withLock { let o = _settings; _settings = newValue; if o != newValue { pacer.clear() }; return o }; clock?.isPaused = !newValue.visible; bell.signal(); if old != newValue { redraw() } } }
+  var signal: Signal { lock.withLock { _signal } }
+  var level: Governor.Level { lock.withLock { governor.level } }
+  func take() -> Report { lock.withLock { let r = report; report = Report(); return r } }
+  func limit(_ l: Governor.Level) { lock.withLock { governor.floor = l } }
+  private func note(_ f: (inout Report) -> Void) { lock.withLock { f(&report) } }
+
+  /// Main thread: the first good frame of a run, and a change of picture size.
+  var onFirst: ((Int) -> Void)?, onSize: ((Int, Int) -> Void)?
+  var lowDelay = true { didSet { sync() } }
+  private var clock: CADisplayLink? // main thread
+  private let room = DispatchSemaphore(value: 2), bell = DispatchSemaphore(value: 0)
+  private let stage = NSLock() // the two ways of showing never draw at the same time
+  // Capture thread only
+  private var run = 0, reference: [UInt8] = [], line = 0, seen = (0, 0, OSType(0)), typical = 0.0, lastNew = 0.0, darkFrames = 0, size = (0, 0)
+  // Screen thread only
+  private var fitWanted: (Int, Int)?, fitSince = 0.0, dynamic = Engine.Dynamic.standard
 
   init(engine: Engine) {
     self.engine = engine; super.init()
@@ -37,25 +58,24 @@ final class Player: NSObject {
     layer.displaySyncEnabled = !lowDelay
     #endif
   }
-  func take() -> Report { lock.withLock { let r = report; report = Report(); return r } }
-  private func note(_ f: (inout Report) -> Void) { lock.withLock { f(&report) } }
-  func limit(_ l: Governor.Level) { lock.withLock { governor.floor = l } }
-  /// A different card or mode: nothing learned from the old one applies.
-  func reset() { lock.withLock { pacer = Pacer(); last = nil }; reference = []; lastNew = 0; typical = 0; darkFrames = 0; looked = 0; engine.fullRange = false; engine.forget() }
+  /// A new run (another card, mode, or a restart): nothing learned from the old one applies. On the capture thread.
+  private func startOver(_ r: Int) {
+    run = r; reference = []; lastNew = 0; typical = 0; darkFrames = 0; seen = (0, 0, 0); size = (0, 0); engine.fullRange = false; engine.forget()
+    lock.withLock { pacer = Pacer(); last = nil; _signal = Signal() }
+  }
 
   /// Compares about 130 lines with the last new picture. Repeats cost nothing further.
-  private func look(_ b: CVPixelBuffer) -> Bool {
+  private func look(_ b: CVPixelBuffer) -> (same: Bool, brightest: Int) {
     CVPixelBufferLockBaseAddress(b, .readOnly); defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
     let code = CVPixelBufferGetPixelFormatType(b), planar = CVPixelBufferIsPlanar(b), w = CVPixelBufferGetWidth(b), h = CVPixelBufferGetHeight(b)
-    guard let base = planar ? CVPixelBufferGetBaseAddressOfPlane(b, 0) : CVPixelBufferGetBaseAddress(b) else { return false }
+    guard let base = planar ? CVPixelBufferGetBaseAddressOfPlane(b, 0) : CVPixelBufferGetBaseAddress(b) else { return (false, 0) }
     let row = planar ? CVPixelBufferGetBytesPerRowOfPlane(b, 0) : CVPixelBufferGetBytesPerRow(b)
     let wide = code == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange || code == kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange, rgb = code == kCVPixelFormatType_32BGRA
     let packed = !planar && !rgb, bytes = w * (rgb ? 4 : packed || wide ? 2 : 1), every = h > 1200 ? 16 : 8
-    guard row >= bytes else { return false }
+    guard row >= bytes, h >= every else { return (false, 255) }
     if seen != (w, h, code) { seen = (w, h, code); reference = [] }
     let p = base.assumingMemoryBound(to: UInt8.self), step = packed ? 2 : rgb ? 4 : 1, at = code == kCVPixelFormatType_422YpCbCr8 || rgb ? 1 : 0
     let r = reference.withUnsafeBufferPointer { sc_look(p, row, bytes, Int32(h), Int32(every), Int32(line), Int32(step), Int32(at), wide, $0.baseAddress.flatMap { reference.isEmpty ? nil : $0 }) }
-    brightest = Int(r.brightest); looked += 1
     if !rgb, !wide, !engine.fullRange { // black in TV range is 16; a picture that keeps going well below is computer range
       darkFrames = Double(r.outOfRange) > Double(r.luma) * 0.01 ? darkFrames + 1 : 0; if darkFrames > 20 { engine.fullRange = true }
     }
@@ -65,60 +85,97 @@ final class Player: NSObject {
       let n = ((h - line + every - 1) / every) * bytes; if reference.count != n { reference = [UInt8](repeating: 0, count: n) }
       reference.withUnsafeMutableBufferPointer { _ = sc_keep(p, row, bytes, Int32(h), Int32(every), Int32(line), $0.baseAddress!) }
     }
-    return same
+    return (same, Int(r.brightest))
   }
 
-  /// Call from one serial queue. `now` is host time in seconds.
-  func submit(_ b: CVPixelBuffer, at now: Double) { autoreleasepool { accept(b, now) } }
-  private func accept(_ b: CVPixelBuffer, _ now: Double) {
-    let same = look(b); let gap: Double = lock.withLock { report.frames += 1; report.arrivals.append(now); pacer.heard(now); return pacer.gap(now) }
-    if same, now - lastNew < 0.5 { note { $0.repeats += 1 }; return }
+  /// Call from one serial queue. `now` is host time in seconds; `run` changes when the source starts again.
+  func submit(_ b: CVPixelBuffer, at now: Double, run r: Int) { autoreleasepool { accept(b, now, r) } }
+  private func accept(_ b: CVPixelBuffer, _ now: Double, _ r: Int) {
     let w = CVPixelBufferGetWidth(b), h = CVPixelBufferGetHeight(b)
-    if picture != (w, h) { picture = (w, h); code = b.fourCC; ratio = b.displayRatio; onSize?(w, h) }
-    lastNew = now; guard visible else { return }
+    guard w >= 64, h >= 64, Engine.readable(b) else { note { $0.frames += 1; $0.dropped += 1 }; return } // not a picture we can show: ignore it, keep the last one
+    if r != run { startOver(r); DispatchQueue.main.async { self.onFirst?(r) } }
+    let (same, bright) = look(b), code = b.fourCC, ratio = b.displayRatio
+    let (gap, set, level, wanted, warm): (Double, Settings, Governor.Level, (Int, Int)?, Bool) = lock.withLock {
+      report.frames += 1; report.arrivals.append(now); pacer.heard(now)
+      _signal = Signal(width: w, height: h, ratio: ratio, code: code, brightest: bright, fullRange: engine.fullRange)
+      return (pacer.gap(now), _settings, governor.level, fit, pacer.pictures(for: 0.034, upTo: _settings.rate) > 1 && (report.repeats > 0 || pacer.signal > 0.03)) }
+    if same, now - lastNew < 0.5 { note { $0.repeats += 1 }; return }
+    if size != (w, h) { size = (w, h); DispatchQueue.main.async { self.onSize?(w, h) } }
+    lastNew = now; guard set.visible else { engine.forget(); return }
     guard room.wait(timeout: .now()) == .success else { note { $0.dropped += 1 }; engine.forget(); return }
-    let (level, wanted) = lock.withLock { (governor.level, fit) }
-    let n = level == .plain ? 1 : lock.withLock { pacer.pictures(for: gap, upTo: rate) }
+    let n = level == .plain ? 1 : lock.withLock { pacer.pictures(for: gap, upTo: set.rate) }
     // Keep the motion search warm while filling is likely, so the first pair after a repeat is ready.
-    let motion = rate > 0 && level < .plain && lock.withLock { pacer.pictures(for: 0.034, upTo: rate) > 1 && (n > 1 || report.repeats > 0 || pacer.signal > 0.03) }
-    guard let work = engine.queue.makeCommandBuffer(), let m = engine.take(b, into: work, fit: wanted, motion: motion, search: level == .full ? 960 : 640) else { room.signal(); note { $0.dropped += 1 }; return }
-    if burden > 0 { engine.burn(burden, m, in: work) }
+    let motion = set.rate > 0 && level < .plain && (n > 1 || warm)
+    guard let work = engine.queue.makeCommandBuffer(), let m = engine.take(b, into: work, fit: wanted, motion: motion, search: level == .full ? 960 : 640, colours: set.colours) else { room.signal(); note { $0.dropped += 1 }; return }
+    if set.burden > 0 { engine.burn(set.burden, m, in: work) }
     work.addCompletedHandler { [weak self] c in guard let self else { return }; self.room.signal(); self.note { $0.gpu += c.gpuEndTime - c.gpuStartTime } }
     work.commit()
     lock.withLock { report.new += 1; pacer.add(m, at: now, gap: gap, count: m.flow == nil ? 1 : n) }
+    bell.signal()
   }
 
   // MARK: Screen side
 
   func attach(_ c: CADisplayLink) {
-    c.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120); clock = c; c.isPaused = !visible
+    c.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120); clock = c; c.isPaused = !settings.visible
     let t = Thread { c.add(to: .current, forMode: .default); RunLoop.current.run() }; t.qualityOfService = .userInteractive; t.name = "display"; t.start()
+    let p = Thread { [weak self] in self?.promptLoop() }; p.qualityOfService = .userInteractive; p.name = "prompt"; p.start()
   }
-  func detach() { clock?.invalidate(); clock = nil }
-  /// Repaints the last picture, for a resized window or a changed setting while the game stands still.
-  func redraw() { lock.withLock { if let last { pacer.add(last.0, at: CACurrentMediaTime(), gap: 0, count: 1) } } }
+  #if canImport(AppKit) && !targetEnvironment(macCatalyst)
+  func startForTests(_ v: NSView) { attach(v.displayLink(target: self, selector: #selector(tick(_:)))) }
+  #endif
+  func detach() { clock?.invalidate(); clock = nil; lock.withLock { over = true }; bell.signal() }
+  private var over = false // under `lock`
 
-  @objc func tick(_ c: CADisplayLink) { autoreleasepool { refresh(c) } }
+  private func promptLoop() {
+    while true {
+      let (set, next, stop) = lock.withLock { (_settings, pacer.nextDue, over) }; if stop { return }
+      guard set.prompt, set.visible, let next else { bell.wait(); continue }
+      let left = next - CACurrentMediaTime()
+      if left > 0.002 { _ = bell.wait(timeout: .now() + left - 0.0012); continue }
+      if left > 0 { Player.sleep(left) }
+      autoreleasepool { let now = CACurrentMediaTime(); draw(now, deadline: now + 0.012) { $0.due(now) } }
+    }
+  }
+  private static func sleep(_ s: Double) { mach_wait_until(mach_absolute_time() + UInt64(s * 1e9 * Double(base.denom) / Double(base.numer))) }
+  /// Repaints the last picture, for a resized window or a changed setting while the game stands still.
+  func redraw() { lock.withLock { if let last { pacer.add(last.0, at: CACurrentMediaTime(), gap: 0, count: 1) } }; bell.signal() }
+
+  /// Waits until just before the refresh and only then chooses the picture, so the newest one still makes it. The time
+  /// kept in hand follows how long the graphics work really takes.
+  @objc func tick(_ c: CADisplayLink) {
+    // In prompt mode this clock draws nothing, but it must run: without someone asking for 120, ProMotion drops the
+    // screen to 60 and every picture waits twice as long.
+    let d = c.targetTimestamp - c.timestamp, prompt: Bool = lock.withLock { if d > 0.004, d < 0.05 { pacer.refresh += (d - pacer.refresh) * 0.1 }; return _settings.prompt }; if prompt { return }
+    let need = 0.0035 + 1.5 * lock.withLock { drawTime }, spare = c.targetTimestamp - need - CACurrentMediaTime()
+    if spare > 0.0004 { Player.sleep(spare) }
+    autoreleasepool { refresh(c) }
+  }
+  private static let base: mach_timebase_info = { var b = mach_timebase_info(); mach_timebase_info(&b); return b }()
+  private var drawTime = 0.002 // under `lock`
   private func refresh(_ c: CADisplayLink) {
-    let now = CACurrentMediaTime(), size = layer.drawableSize
-    let step: Pacer<Engine.Motion>.Step? = lock.withLock {
-      let d = c.targetTimestamp - c.timestamp; if d > 0.004, d < 0.05 { pacer.refresh += (d - pacer.refresh) * 0.1 }
+    let now = CACurrentMediaTime(); draw(now, deadline: c.targetTimestamp + 0.004) { $0.tick(now, refreshAt: c.targetTimestamp) }
+  }
+  private func draw(_ now: Double, deadline: Double, _ choose: (inout Pacer<Engine.Motion>) -> Pacer<Engine.Motion>.Step?) { stage.lock(); defer { stage.unlock() }
+    let size = layer.drawableSize
+    let (step, set, ratio, best): (Pacer<Engine.Motion>.Step?, Settings, Double, Bool) = lock.withLock {
+      let ratio = _signal.ratio
       // Follow the window size once it has stopped changing; every change restarts the motion history.
       let s = min(size.width / ratio, size.height), want = (Int(s * ratio), Int(s)); if fitWanted?.0 != want.0 { fitWanted = want; fitSince = now } else if now - fitSince > 0.3 { fit = want }
-      return pacer.tick(now)
+      return (choose(&pacer), _settings, ratio, _settings.metalFX && governor.level < .lightScaling)
     }
     guard let step, size.width >= 16, size.height >= 16 else { return }
     use(step.content.dynamic)
     guard let d = layer.nextDrawable(), let cb = engine.queue.makeCommandBuffer() else { note { $0.dropped += 1 }; return }
-    let best = lock.withLock { last = (step.content, step.t); level = governor.level; return metalFX && governor.level < .lightScaling }
+    lock.withLock { last = (step.content, step.t); report.drawn += 1; report.waited.append((now - step.due) * 1e3) }
     let made = step.t < 0.999 && step.content.flow != nil, t = engine.picture(step.content, at: step.t, in: cb)
-    if burden > 0 { for _ in 0..<burden { _ = engine.picture(step.content, at: step.t, in: cb); engine.show(t, on: d.texture, in: cb, shape: ratio, best: best) } }
+    if set.burden > 0 { for _ in 0..<set.burden { _ = engine.picture(step.content, at: step.t, in: cb); engine.show(t, on: d.texture, in: cb, shape: ratio, best: best) } }
     engine.show(t, on: d.texture, in: cb, shape: ratio, best: best)
     d.addPresentedHandler { [weak self] x in guard x.presentedTime > 0 else { return }
       self?.note { $0.shown.append(x.presentedTime); if made { $0.made += 1 } else { $0.delay.append((x.presentedTime - step.arrival) * 1e3) } } }
-    let deadline = c.targetTimestamp + 0.004
+    let began = now
     cb.addCompletedHandler { [weak self] c in guard let self else { return }; let g = c.gpuEndTime - c.gpuStartTime, missed = c.gpuEndTime > deadline
-      self.lock.withLock { self.report.gpu += g; if missed { self.report.late += 1 }; self.governor.finished(at: c.gpuEndTime, gpu: g, missed: missed) } }
+      self.lock.withLock { self.drawTime += (min(0.012, c.gpuEndTime - began) - self.drawTime) * 0.05; self.report.gpu += g; if missed { self.report.late += 1 }; self.governor.finished(at: c.gpuEndTime, gpu: g, missed: missed) } }
     cb.present(d); cb.commit()
   }
   /// HDR signals go to the screen as HDR; the system fits them to what the display can do.
