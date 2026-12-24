@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1
+
+- Sound comes back after the card is replugged. macOS announces the sound device after the picture; the app only looked once.
+- After a pause (a busy Mac, a new output) sound is back on time in about two seconds. It could stay up to 250 ms late for a minute or more.
+- A card plugged straight in that still runs at USB 2 speed now gets advice about its cable, not about a hub.
+
 ## 0.3.0
 
 - Delay no longer builds up after a hiccup, a late screen callback or a stretched ProMotion refresh.

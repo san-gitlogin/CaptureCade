@@ -68,3 +68,10 @@ enum Access { case yes, no, open
   /// Without the camera there is no picture. Without the microphone the game still plays, silently, with a hint.
   static func next(camera: Access, microphone: Access) -> Step { camera == .no ? .blocked : camera == .open ? .askCamera : microphone == .open ? .askMicrophone : .go }
 }
+
+/// How the card reaches this device. A USB 2 link rules out 1080p at 60; what helps depends on where the slow part is.
+enum Link { case fast, slowHub, slowDirect
+  /// `speed` is the system's number (2 and below is USB 2). In `location` every hexadecimal digit after the first two is
+  /// a port on the way: one digit means the card sits in the computer itself, more mean a hub or dock in between.
+  static func from(speed: Int, location: UInt32) -> Link { speed > 2 ? .fast : location & 0x000F_FFFF == 0 ? .slowDirect : .slowHub }
+}

@@ -16,15 +16,19 @@ protocol CardSource: AnyObject {
   func modes(_ c: Card) -> [Mode]
   func start(_ c: Card, _ m: Mode, run: Int, done: @escaping (String?) -> Void)
   func stop()
-  /// True when the card sits on a USB 2 connection.
-  func slowLink(_ c: Card) -> Bool
+  /// Something was plugged in while this card plays: connect its sound if that is still missing.
+  func findSound()
+  func link(_ c: Card) -> Link
 }
 
 /// USB cards that follow the USB Video Class standard. macOS and iPadOS carry the driver, so there is nothing to install.
 final class Capture: NSObject, CardSource, AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate {
   var onFrame: ((CVPixelBuffer, Double, Int) -> Void)?, onSound: ((UnsafeMutableAudioBufferListPointer, AudioStreamBasicDescription, Int) -> Void)?, onCards: (() -> Void)?, onTrouble: ((String) -> Void)?
   private var live = 0 // capture thread
-  private var session: AVCaptureSession?, locked: AVCaptureDevice?, tokens: [NSObjectProtocol] = []
+  /// Tests only: pretend the sound device has not appeared yet, as after a replug.
+  static var deafUntil = 0.0
+  private var session: AVCaptureSession?, playing: (card: Card, device: AVCaptureDevice)?, voice: (AVCaptureDeviceInput, AVCaptureAudioDataOutput)? // control queue
+  private var locked: AVCaptureDevice?, tokens: [NSObjectProtocol] = []
   private let control = DispatchQueue(label: "card", qos: .userInitiated), pictures = DispatchQueue(label: "frames", qos: .userInteractive), sounds = DispatchQueue(label: "samples", qos: .userInteractive)
 
   override init() {
@@ -70,7 +74,7 @@ final class Capture: NSObject, CardSource, AVCaptureVideoDataOutputSampleBufferD
       o.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: pick, kCVPixelBufferMetalCompatibilityKey as String: true, kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()]
       addSound(c, d, to: s)
     } catch { s.commitConfiguration(); unlock(); done(error.localizedDescription); return }
-    s.commitConfiguration(); session = s
+    s.commitConfiguration(); session = s; playing = (c, d)
     for n in [AVCaptureSession.runtimeErrorNotification, AVCaptureSession.wasInterruptedNotification] {
       tokens.append(NotificationCenter.default.addObserver(forName: n, object: s, queue: .main) { [weak self] x in
         self?.onTrouble?((x.userInfo?[AVCaptureSessionErrorKey] as? NSError)?.localizedDescription ?? "Another app took over the card") }) }
@@ -78,20 +82,30 @@ final class Capture: NSObject, CardSource, AVCaptureVideoDataOutputSampleBufferD
     let now = CMVideoFormatDescriptionGetDimensions(d.activeFormat.formatDescription)
     Log.write("asked for \(m.label) \(m.code); running \(now.width)x\(now.height) at \(String(format: "%.3f", 1 / max(0.001, d.activeVideoMinFrameDuration.seconds)))")
     done(s.isRunning ? nil : "The card did not start")
+    // Its sound may appear after its picture. That is announced, but an announcement can be early, so look again as well.
+    for wait in [1.0, 3, 10] { control.asyncAfter(deadline: .now() + wait) { [weak self, weak s] in guard let self, let s, self.session === s else { return }; self.completeSound() } }
   } }
+  func findSound() { control.async { self.completeSound() } }
+  private func completeSound() {
+    guard let s = session, let p = playing, s.isRunning else { return }
+    if let v = voice { if v.0.device.isConnected { return }; s.beginConfiguration(); s.removeInput(v.0); s.removeOutput(v.1); s.commitConfiguration(); voice = nil; Log.write("sound device went away") }
+    guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized, sound(for: p.card, p.device) != nil else { return }
+    s.beginConfiguration(); addSound(p.card, p.device, to: s); s.commitConfiguration()
+  }
   /// Each reason for silence is written down on its own: they need different cures.
   private func addSound(_ c: Card, _ d: AVCaptureDevice, to s: AVCaptureSession) {
+    voice = nil
     let allowed = AVCaptureDevice.authorizationStatus(for: .audio)
     guard allowed == .authorized else { Log.write("sound: microphone access is \(["not asked yet", "restricted", "denied"][min(2, allowed.rawValue)])"); return }
     guard let a = sound(for: c, d) else { Log.write("sound: no device belongs to this card; there are: \(devices(.audio).map { "\($0.localizedName) [\($0.modelID)]" }.joined(separator: ", "))"); return }
     do {
       let i = try AVCaptureDeviceInput(device: a); guard s.canAddInput(i) else { Log.write("sound: the session refused \(a.localizedName)"); return }
-      s.addInput(i); let o = AVCaptureAudioDataOutput(); o.setSampleBufferDelegate(self, queue: sounds); guard s.canAddOutput(o) else { Log.write("sound: the session refused an output"); return }
-      s.addOutput(o); Log.write("sound from \(a.localizedName) [\(a.modelID)]")
+      s.addInput(i); let o = AVCaptureAudioDataOutput(); o.setSampleBufferDelegate(self, queue: sounds); guard s.canAddOutput(o) else { s.removeInput(i); Log.write("sound: the session refused an output"); return }
+      s.addOutput(o); voice = (i, o); Log.write("sound from \(a.localizedName) [\(a.modelID)]")
     } catch { Log.write("sound: \(error.localizedDescription)") }
   }
   private func sound(for c: Card, _ d: AVCaptureDevice) -> AVCaptureDevice? {
-    let all = devices(.audio)
+    if CACurrentMediaTime() < Self.deafUntil { return nil }; let all = devices(.audio)
     #if os(macOS)
     if let l = d.linkedDevices.first(where: { $0.hasMediaType(.audio) }) { return l }
     return all.first { c.matches(soundModel: $0.modelID, name: $0.localizedName) } // never fall back to a microphone
@@ -100,7 +114,7 @@ final class Capture: NSObject, CardSource, AVCaptureVideoDataOutputSampleBufferD
     #endif
   }
   private func unlock() { locked?.unlockForConfiguration(); locked = nil }
-  private func close() { if tokens.count > 2 { tokens[2...].forEach(NotificationCenter.default.removeObserver); tokens.removeSubrange(2...) }; session?.stopRunning(); session = nil; unlock() }
+  private func close() { if tokens.count > 2 { tokens[2...].forEach(NotificationCenter.default.removeObserver); tokens.removeSubrange(2...) }; session?.stopRunning(); session = nil; playing = nil; voice = nil; unlock() }
   func stop() { control.async { self.close() } }
 
   func captureOutput(_ o: AVCaptureOutput, didOutput s: CMSampleBuffer, from c: AVCaptureConnection) {
@@ -109,14 +123,15 @@ final class Capture: NSObject, CardSource, AVCaptureVideoDataOutputSampleBufferD
     try? s.withAudioBufferList { list, _ in onSound?(list, d, CMSampleBufferGetNumSamples(s)) }
   }
 
-  func slowLink(_ c: Card) -> Bool {
+  func link(_ c: Card) -> Link {
     #if os(macOS)
-    guard c.vendor != 0 else { return false }
+    guard c.vendor != 0 else { return .fast }
     let q = IOServiceMatching("IOUSBHostDevice") as NSMutableDictionary; q["idVendor"] = c.vendor; q["idProduct"] = c.product
-    let s = IOServiceGetMatchingService(kIOMainPortDefault, q); guard s != 0 else { return false }; defer { IOObjectRelease(s) }
-    return ((IORegistryEntryCreateCFProperty(s, "Device Speed" as CFString, nil, 0)?.takeRetainedValue() as? Int) ?? 9) <= 2
+    let s = IOServiceGetMatchingService(kIOMainPortDefault, q); guard s != 0 else { return .fast }; defer { IOObjectRelease(s) }
+    func number(_ k: String) -> Int? { IORegistryEntryCreateCFProperty(s, k as CFString, nil, 0)?.takeRetainedValue() as? Int }
+    return Link.from(speed: number("Device Speed") ?? 9, location: UInt32(truncatingIfNeeded: number("locationID") ?? 0))
     #else
-    return false
+    return .fast
     #endif
   }
 }

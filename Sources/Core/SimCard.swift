@@ -8,6 +8,9 @@ final class SimCard: CardSource {
   var onFrame: ((CVPixelBuffer, Double, Int) -> Void)?, onSound: ((UnsafeMutableAudioBufferListPointer, AudioStreamBasicDescription, Int) -> Void)?, onCards: (() -> Void)?, onTrouble: ((String) -> Void)?
   let device: MTLDevice, story: String, game: Double; private(set) var connected: Bool // main thread
   private var live = 0 // sim queue
+  private var soundThere = true, soundOpen = true // sq
+  /// Like real cards after a replug: the picture is there first, the sound device appears this much later and is announced.
+  private var soundAfter: Double { story == "replug" || story == "latesound" ? 1.5 : 0 }
   private let q = DispatchQueue(label: "sim", qos: .userInteractive), sq = DispatchQueue(label: "sim.sound", qos: .userInteractive); private var timer: DispatchSourceTimer?, tone: DispatchSourceTimer?, scene: Scene!
   init(device: MTLDevice, story: String, game: Double) { self.device = device; self.story = story; self.game = game; connected = story != "none" }
   func cards() -> [Card] {
@@ -15,8 +18,8 @@ final class SimCard: CardSource {
     return [phone] + (connected ? [Card(id: "sim", name: story == "unsure" ? "Mystery Device" : "Demo Card", vendor: story == "unsure" ? 1 : 0x345f, product: 0x2130)] : []) }
   func modes(_ c: Card) -> [Mode] {
     let hd = [Mode(width: 1920, height: 1080, rate: 60, code: "yuvs"), Mode(width: 1280, height: 720, rate: 60, code: "420v"), Mode(width: 1920, height: 1080, rate: 30, code: "yuvs")]
-    switch story { case "4k": return [Mode(width: 3840, height: 2160, rate: 60, code: "420v")] + hd; case "hdr": return [Mode(width: 1920, height: 1080, rate: 60, code: "x420")]; case "usb2": return Array(hd.dropFirst()); default: return hd } }
-  func slowLink(_ c: Card) -> Bool { story == "usb2" }
+    switch story { case "4k": return [Mode(width: 3840, height: 2160, rate: 60, code: "420v")] + hd; case "hdr": return [Mode(width: 1920, height: 1080, rate: 60, code: "x420")]; case "usb2", "usb2direct": return Array(hd.dropFirst()); default: return hd } }
+  func link(_ c: Card) -> Link { story == "usb2" ? .slowHub : story == "usb2direct" ? .slowDirect : .fast }
   func start(_ c: Card, _ m: Mode, run: Int, done: @escaping (String?) -> Void) { q.async { [self] in
     halt(); live = run; let codes = ["yuvs": kCVPixelFormatType_422YpCbCr8_yuvs, "x420": kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange]; scene = try! Scene(device: device, width: m.width, height: m.height, code: codes[m.code] ?? kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
     done(nil); if story == "silent" { return }
@@ -26,9 +29,11 @@ final class SimCard: CardSource {
     t.setEventHandler { [self] in let now = CACurrentMediaTime(), k = Int((now - t0) * min(game, m.rate) + 0.02); onFrame?(loop[k % loop.count], now, live) }; t.resume(); timer = t
     let d = AudioStreamBasicDescription(mSampleRate: 48000, mFormatID: kAudioFormatLinearPCM, mFormatFlags: 12, mBytesPerPacket: 4, mFramesPerPacket: 1, mBytesPerFrame: 4, mChannelsPerFrame: 2, mBitsPerChannel: 16, mReserved: 0)
     let s = DispatchSource.makeTimerSource(flags: .strict, queue: sq); s.schedule(deadline: .now(), repeating: 480.0 / 48000, leeway: .nanoseconds(0)); var pcm = [Int16](repeating: 0, count: 960), phase = 0.0
-    s.setEventHandler { [onSound] in for i in 0..<480 { let v = black ? 0 : Int16(3000 * sin(phase)); phase += 2 * .pi * 440 / 48000; pcm[2 * i] = v; pcm[2 * i + 1] = v }
+    s.setEventHandler { [self] in guard soundOpen else { return }; for i in 0..<480 { let v = black ? 0 : Int16(3000 * sin(phase)); phase += 2 * .pi * 440 / 48000; pcm[2 * i] = v; pcm[2 * i + 1] = v }
       pcm.withUnsafeMutableBytes { var l = AudioBufferList(mNumberBuffers: 1, mBuffers: AudioBuffer(mNumberChannels: 2, mDataByteSize: 1920, mData: $0.baseAddress)); withUnsafeMutablePointer(to: &l) { onSound?(UnsafeMutableAudioBufferListPointer($0), d, 480) } } }
-    s.resume(); tone = s } }
+    let late = soundAfter; sq.async { self.soundThere = late == 0; self.soundOpen = late == 0 }; s.resume(); tone = s
+    if late > 0 { sq.asyncAfter(deadline: .now() + late) { [self] in soundThere = true; DispatchQueue.main.async { self.onCards?() } } } } }
+  func findSound() { sq.async { if self.soundThere { self.soundOpen = true } } }
   // MARK: Bad days, on purpose
   /// Frames no card should send, but some do: wrong layout, tiny, odd-sized, or a new size without warning.
   func strange(_ n: Int) { q.async { [self] in

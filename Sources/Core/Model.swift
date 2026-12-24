@@ -22,7 +22,7 @@ final class Model: ObservableObject {
   @Published var showDetails = false
 
   enum Fill: Int, CaseIterable, Identifiable { case off, sixty, most; var id: Int { rawValue }; var rate: Double { [0, 60, 240][rawValue] } }
-  enum Hint: Equatable { case slowPort, black, heat, silent }
+  enum Hint: Equatable { case slowPort, slowCable, black, heat, silent }
 
   let player: Player, sound = Sound(), source: CardSource
   private let store: UserDefaults?, simulated: Bool
@@ -64,7 +64,7 @@ final class Model: ObservableObject {
   /// Called at launch and whenever something is plugged in or out.
   func look() {
     cards = source.cards().filter { $0.kind != .never }
-    if let c = card, cards.contains(c) { if phase == .gone { open(c) }; return }
+    if let c = card, cards.contains(c) { if phase == .gone { open(c) } else { source.findSound() }; return }
     if card != nil { Log.write("card unplugged"); close(); phase = .gone }
     let remembered = store?.string(forKey: "card"), sure = cards.filter { $0.kind == .card }
     if let c = cards.first(where: { $0.id == remembered }) ?? sure.first { open(c) }
@@ -88,7 +88,7 @@ final class Model: ObservableObject {
     guard !order.isEmpty else { phase = .noPicture; return }
     if c.kind == .unsure || cards.count > 1 { keep("card", c.id) }
     card = c; attempt = 0; sound.change { $0.mislabelled = c.soundIsMislabelledStereo }
-    Log.write("card \(c.name) [\(String(format: "%04x:%04x", c.vendor, c.product))] slow link: \(source.slowLink(c)); offers \(choices.map(\.label).joined(separator: ", "))")
+    Log.write("card \(c.name) [\(String(format: "%04x:%04x", c.vendor, c.product))] link: \(source.link(c)); offers \(choices.map(\.label).joined(separator: ", "))")
     begin()
   }
   /// nil means automatic.
@@ -110,7 +110,7 @@ final class Model: ObservableObject {
     guard r == run else { return }; firstFrame = true; phase = .playing; trouble = 0
     if activity == nil { activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled, .latencyCritical], reason: "Showing a game") }
     if !simulated, AVCaptureDevice.authorizationStatus(for: .audio) == .denied { hint = .silent }
-    else if let c = card, source.slowLink(c), !choices.contains(where: { $0.height >= 1080 && $0.rate > 55 }) { hint = .slowPort }
+    else if let c = card, source.link(c) != .fast, !choices.contains(where: { $0.height >= 1080 && $0.rate > 55 }) { hint = source.link(c) == .slowHub ? .slowPort : .slowCable }
   }
   private func recover(_ why: String) {
     guard card != nil else { return }; Log.write("trouble: \(why)"); trouble += 1; run += 1; source.stop(); phase = .starting
@@ -130,7 +130,7 @@ final class Model: ObservableObject {
     // Copy protection shows up as a perfectly black, silent picture.
     let sig = player.signal, snd = sound.state
     if sig.brightest > 26 || snd.heard { sawPicture = true; if hint == .black { hint = nil } }
-    if !sawPicture, r.frames > 0 { if blackSince == nil { blackSince = Date() } else if let b = blackSince, Date().timeIntervalSince(b) > 5, hint == nil || hint == .slowPort { hint = .black } }
+    if !sawPicture, r.frames > 0 { if blackSince == nil { blackSince = Date() } else if let b = blackSince, Date().timeIntervalSince(b) > 5, hint == nil || hint == .slowPort || hint == .slowCable { hint = .black } }
     let mid = { (v: [Double]) in v.isEmpty ? 0 : v.sorted()[v.count / 2] }, d = mid(r.delay)
     if d > 0 { sound.follow(pictureDelay: d) }
     if showDetails || logged < 40 {

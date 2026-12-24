@@ -12,6 +12,7 @@ struct SCSound {
   _Atomic float volume; _Atomic double hold;
   double in, out, frac, trim, glide, drift, margin;
   int64_t low; int seen, calm; bool playing; float gain;
+  int64_t leap; int leapAt, leapFor; // a catch-up jump in progress: how far, and how much of its cross-fade is done
   _Atomic uint64_t gaps, skips; _Atomic double sDelay, sMargin, sPpm; _Atomic bool sPlaying;
 };
 static double bessel(double x) { double s = 1, t = 1; for (int k = 1; k < 40; k++) { t *= (x / 2 / k) * (x / 2 / k); s += t; } return s; }
@@ -44,6 +45,12 @@ void sc_sound_write(SCSound *s, const float *l, const float *r, int stride, int 
   atomic_store_explicit(&s->w, w + n, memory_order_release);
 }
 
+static inline void sample(const SCSound *s, uint64_t r, const float *t, float m, float *l, float *q) {
+  const float *u = t + TAPS; float a = 0, b = 0;
+  for (int k = 0; k < TAPS; k++) { float c = t[k] + (u[k] - t[k]) * m; uint64_t at = ((r + k) & MASK) * 2; a += c * s->ring[at]; b += c * s->ring[at + 1]; }
+  *l = a; *q = b;
+}
+
 void sc_sound_read(SCSound *s, float *L, float *R, int n) {
   uint64_t w = atomic_load_explicit(&s->w, memory_order_acquire), r = atomic_load_explicit(&s->r, memory_order_relaxed);
   double base = s->in / s->out, hold = atomic_load_explicit(&s->hold, memory_order_relaxed) * s->in / 1000;
@@ -51,19 +58,25 @@ void sc_sound_read(SCSound *s, float *L, float *R, int n) {
   int64_t have = (int64_t)(w - r) - TAPS, need = (int64_t)ceil(n * base * 1.003) + 1;
   if (!s->playing && have >= need + (int64_t)want) { s->playing = true; s->low = INT64_MAX; s->seen = 0; }
   if (s->playing && have > (int64_t)(s->in * .25)) { // far behind, for example after the Mac slept: jump to now
-    r = w - TAPS - need - (uint64_t)want; s->gain = 0; have = (int64_t)(w - r) - TAPS; atomic_fetch_add_explicit(&s->skips, 1, memory_order_relaxed);
+    r = w - TAPS - need - (uint64_t)want; s->gain = 0; have = (int64_t)(w - r) - TAPS; s->leap = 0; s->low = INT64_MAX; s->seen = 0; atomic_fetch_add_explicit(&s->skips, 1, memory_order_relaxed);
   }
   float target = s->playing ? atomic_load_explicit(&s->volume, memory_order_relaxed) : 0, step = 1.f / (float)(s->out * .004);
   double soft = 1 - exp(-1 / (s->out * .8)); int i = 0; // speed changes glide, so there is nothing to hear
   for (; s->playing && i < n; i++) {
     if ((int64_t)(w - r) <= TAPS) { // ran dry: fade was impossible, so remember to keep more next time
-      s->playing = false; s->gain = 0; s->calm = 0; atomic_fetch_add_explicit(&s->gaps, 1, memory_order_relaxed);
+      s->playing = false; s->gain = 0; s->calm = 0; s->leap = 0; atomic_fetch_add_explicit(&s->gaps, 1, memory_order_relaxed);
       if (s->margin < s->in * .04) s->margin += s->in * .004;
       break;
     }
-    double p = s->frac * PHASES; int q = (int)p; float m = (float)(p - q), a = 0, b = 0;
-    const float *t = s->table + q * TAPS, *u = t + TAPS;
-    for (int k = 0; k < TAPS; k++) { float c = t[k] + (u[k] - t[k]) * m; uint64_t at = ((r + k) & MASK) * 2; a += c * s->ring[at]; b += c * s->ring[at + 1]; }
+    double p = s->frac * PHASES; int q = (int)p; float m = (float)(p - q), a, b; const float *t = s->table + q * TAPS;
+    sample(s, r, t, m, &a, &b);
+    if (s->leap) {
+      if ((int64_t)(w - r) - s->leap <= TAPS) s->leap = 0; // not enough left after all: stay where we are
+      else {
+        float c, d, x = (float)++s->leapAt / (float)s->leapFor; sample(s, r + (uint64_t)s->leap, t, m, &c, &d); a += (c - a) * x; b += (d - b) * x;
+        if (s->leapAt >= s->leapFor) { r += (uint64_t)s->leap; s->leap = 0; }
+      }
+    }
     s->gain += fmaxf(-step, fminf(step, target - s->gain)); L[i] = a * s->gain; R[i] = b * s->gain;
     s->glide += (s->trim - s->glide) * soft; s->frac += base * (1 + s->glide); int adv = (int)s->frac; r += adv; s->frac -= adv;
   }
@@ -73,7 +86,11 @@ void sc_sound_read(SCSound *s, float *L, float *R, int n) {
   // speed by at most 0.2 %, which nobody can hear, instead of dropping or repeating samples.
   int64_t left = (int64_t)(w - r) - TAPS; if (left < s->low) s->low = left; s->seen += n;
   if (s->playing && s->seen >= s->out) {
-    double e = (s->low - want) / s->in; s->drift += e * .0025; s->drift = fmax(-.0015, fmin(.0015, s->drift));
+    double e = (s->low - want) / s->in;
+    // Late for a whole second by more than anyone's clock can explain: something paused. At 0.2 % that would take most
+    // of a minute, so fade over to the present within 10 ms instead.
+    if (e > .025 && !s->leap) { s->leap = s->low - (int64_t)want; s->leapAt = 0; s->leapFor = (int)(s->out * .01); atomic_fetch_add_explicit(&s->skips, 1, memory_order_relaxed); e = 0; }
+    s->drift += e * .0025; s->drift = fmax(-.0015, fmin(.0015, s->drift));
     s->trim = fmax(-.002, fmin(.002, e * .06 + s->drift));
     atomic_store_explicit(&s->sDelay, (left + TAPS / 2) * 1000.0 / s->in, memory_order_relaxed); atomic_store_explicit(&s->sPpm, s->trim * 1e6, memory_order_relaxed);
     if (++s->calm > 120 && s->margin > s->in * .005) { s->margin -= s->in * .001; s->calm = 60; } // two clean minutes: try less delay

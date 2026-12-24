@@ -99,9 +99,11 @@ STORIES = [
     ("4K card in a smaller window", "--sim 4k", 7, lambda r: r["shown"] > 56 and r["width"] == 3840),
     ("HDR signal", "--sim hdr", 6, lambda r: r["shown"] > 56 and r["layout"] == "x420"),
     ("card on a USB 2 port: plays and explains", "--sim usb2", 6, lambda r: r["phase"] == "playing" and r["hint"] == "slowPort"),
+    ("USB 2 speed although plugged straight in: names the cable", "--sim usb2direct", 6, lambda r: r["phase"] == "playing" and r["hint"] == "slowCable"),
     ("black picture: explains after five seconds", "--sim black", 9, lambda r: r["hint"] == "black" and r["phase"] == "playing"),
     ("card sends nothing: tries other modes, then says so", "--sim silent", 15, lambda r: r["phase"] == "noPicture"),
-    ("unplugged and plugged back in", "--sim replug", 11, lambda r: r["phase"] == "playing" and r["shown"] > 25),
+    ("unplugged and plugged back in", "--sim replug", 11, lambda r: r["phase"] == "playing" and r["shown"] > 25 and r["heard"]),
+    ("the sound device appears after the picture", "--sim latesound", 7, lambda r: r["phase"] == "playing" and r["heard"] and r["soundGaps"] == 0 and r["shown"] > 57),
     ("card pauses 60 ms again and again: delay does not build up", "--sim ps5 --stalls", 9, lambda r: r["phase"] == "playing" and r["wait95"] < 12 and r["shown"] > 45),
     ("window dragged through sixty sizes", "--sim ps5 --resize", 9, lambda r: r["phase"] == "playing" and r["shown"] > 45),
 ] + [(f"broken frames and odd sound, kind {k}", f"--sim ps5 --strange {k}", 6, lambda r: r["phase"] == "playing" and r["shown"] > 20) for k in range(7)]
@@ -117,7 +119,7 @@ def stories():
             else: again.append(s)
     for s in again:  # four at once share one graphics chip; judge a failure alone before believing it
         s, r, p = one(s); good = bool(r) and s[3](r)
-        keep = ("phase", "hint", "shown", "filled", "wait95", "soundGaps", "cpu", "layout")
+        keep = ("phase", "hint", "shown", "filled", "wait95", "soundGaps", "heard", "cpu", "layout")
         note("stories", s[0], good, "passed when run alone" if good else (json.dumps({k: round(v, 1) if isinstance(v, float) else v for k, v in r.items() if k in keep}) if r else f"exit {p.returncode} {p.stderr[-200:]}"))
 
 
@@ -184,20 +186,26 @@ def card():
     """The real card. Works without a console too: then the card's own black picture is what must arrive steadily."""
     found = sh(["ioreg", "-p", "IOUSB", "-l", "-w0"]).stdout; known = re.findall(r'"idVendor" = (4057|1994|21325|13407|10549|7899)\b', found)
     if not known: note("card", "real card", None, "no known capture card is plugged in"); return
-    out = Path(tempfile.mkdtemp()) / "card.txt"; app = BUILD / "dev" / "Silicon Capture.app"
+    app = BUILD / "dev" / "Silicon Capture.app"
     if sh(["pgrep", "-x", "SiliconCapture"]).stdout.strip(): note("card", "real card", None, "the app is open and using it; close it and run again"); return
-    sh(["open", "-n", app, "--args", "--card-test", "--seconds", "14", "--out", out])
-    for _ in range(50):
-        time.sleep(0.5)
-        if out.exists(): break
-    if not out.exists(): sh(["pkill", "-f", "--", "--card-test"]); note("card", "real card", False, "no answer: is the camera question open on the screen?"); return
-    r = json.loads(out.read_text()[7:]); (REPORTS / "card.json").write_text(json.dumps(r, indent=1))
+    def run(seconds, *more):
+        out = Path(tempfile.mkdtemp()) / "card.txt"; sh(["open", "-n", app, "--args", "--card-test", "--seconds", seconds, "--out", out, *more])
+        for _ in range(seconds * 2 + 24):
+            time.sleep(0.5)
+            if out.exists(): time.sleep(1); return json.loads(out.read_text()[7:])
+        sh(["pkill", "-f", "--", "--card-test"]); return None
+    r = run(14)
+    if not r: note("card", "real card", False, "no answer: is the camera question open on the screen?"); return
+    (REPORTS / "card.json").write_text(json.dumps(r, indent=1))
     rate = float(re.search(r"(\d+) fps", r["mode"])[1]) if r["mode"] else 0
     note("card", f"{r['card']} opens by itself", r["phase"] == "playing", r["mode"] or r["phase"])
     note("card", "every frame arrives", r["in"] > rate * 0.985, f"{r['in']:.1f} of {rate:.0f} a second, longest wait {r['arrivalMax']:.0f} ms")
     note("card", "none are dropped", r["dropped"] == 0, f"{r['dropped']:.0f}")
     note("card", "sound is connected", bool(r["sound"]), r["sound"] or "none: allow the microphone for Silicon Capture (its log says why)")
-    if r["sound"]: note("card", "sound without gaps", r["soundGaps"] == 0, f"{r['soundGaps']} gaps, {r['soundDelay']:.0f} ms")
+    if r["sound"]:
+        note("card", "sound without gaps", r["soundGaps"] == 0, f"{r['soundGaps']} gaps, {r['soundDelay']:.0f} ms")
+        l = run(14, "--late-sound", "5") or {}; (REPORTS / "card-late.json").write_text(json.dumps(l, indent=1))
+        note("card", "sound that appears after the picture is connected while playing", bool(l.get("sound")) and l["phase"] == "playing" and l["dropped"] == 0, f"longest picture wait {l.get('arrivalMax', 0):.0f} ms, {l.get('soundGaps', '?')} gaps")
     if r["brightest"] < 27: note("card", "a game on the screen", None, "the card sends black: no console connected, or HDCP is on")
     else: note("card", "a game on the screen", r["shown"] > 55, f"{r['new']:.0f} new a second, {r['shown']:.0f} shown, {r['delay50']:.0f} ms")
 

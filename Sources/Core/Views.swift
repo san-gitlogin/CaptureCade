@@ -110,10 +110,11 @@ private struct HintView: View {
       Button(action: close) { Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white.opacity(0.6)).frame(width: 28, height: 28).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Close")
     }.padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 11).frame(maxWidth: 440).background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 13)).foregroundStyle(.white).padding(.horizontal, 16)
   }
-  private var icon: String { switch hint { case .slowPort: "cable.connector"; case .black: "eye.slash"; case .heat: "thermometer.medium"; case .silent: "speaker.slash" } }
-  private var title: String { switch hint { case .slowPort: "This connection limits your card"; case .black: "The card sends a black picture"; case .heat: "This \(thisDevice) is hot"; case .silent: "Sound is blocked" } }
+  private var icon: String { switch hint { case .slowPort, .slowCable: "cable.connector"; case .black: "eye.slash"; case .heat: "thermometer.medium"; case .silent: "speaker.slash" } }
+  private var title: String { switch hint { case .slowPort, .slowCable: "This connection limits your card"; case .black: "The card sends a black picture"; case .heat: "This \(thisDevice) is hot"; case .silent: "Sound is blocked" } }
   private var text: String { switch hint {
     case .slowPort: "It is on a slow USB 2 link, which rules out 1080p at 60. Plug the card straight into the \(thisDevice)."
+    case .slowCable: "The card is plugged straight in but runs at USB 2 speed, which rules out 1080p at 60. Use a USB 3 cable or adapter, such as the one that came with it."
     case .black: "Check that the console is awake and its HDMI cable is in the card’s input. If it is, copy protection may be on: on PlayStation 5, turn off Enable HDCP in Settings, System, HDMI."
     case .heat: "Extra picture work is paused until it cools down. The game keeps running."
     case .silent: "Turn on Silicon Capture under Microphone in System Settings, then open the app again. That is how the card’s sound gets in." } }

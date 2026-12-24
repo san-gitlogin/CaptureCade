@@ -84,9 +84,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
   /// The real card, measured without anyone touching anything. Started by tests/run.py --card.
   private func cardTest() {
+    Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [self] _ in let s = model.sound.state, u = usage(); series.append([u.cpu, u.mem, s.core.delayMs + s.outputMs, Double(s.core.gaps), Double(model.history.suffix(10).map(\.frames).reduce(0, +))]) }
+    if let s = value("--late-sound").flatMap(Double.init) { Capture.deafUntil = CACurrentMediaTime() + s }
     model.measuring = true; model.sound.change { $0.silentOutput = true }; window.level = .floating; window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]; window.ignoresMouseEvents = true; window.orderFrontRegardless(); measureFrom()
     DispatchQueue.main.asyncAfter(deadline: .now() + (value("--seconds").flatMap(Double.init) ?? 12)) { self.finish() }
   }
+  /// Every ten seconds: processor seconds so far, memory, sound delay, sound gaps, pictures in.
+  private var series: [[Double]] = []
+  private func usage() -> (cpu: Double, mem: Double) {
+    var u = rusage(); getrusage(RUSAGE_SELF, &u); var i = task_vm_info_data_t(), c = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / 4)
+    _ = withUnsafeMutablePointer(to: &i) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(c)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &c) } }
+    return (Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6, Double(i.phys_footprint) / 1048576) }
   private var events = 0, cpu0 = 0.0, memEarly = 0.0
   private func measureFrom() { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { var i = task_vm_info_data_t(), c = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / 4); _ = withUnsafeMutablePointer(to: &i) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(c)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &c) } }; self.memEarly = Double(i.phys_footprint) / 1048576 } }
 
@@ -147,6 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     r["gpu"] = use.map(\.gpu).reduce(0, +) / n * 100
     r["cpu"] = (Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6 - cpu0) / Double(max(1, model.history.count)) * 100
     r["mem"] = Double(i.phys_footprint) / 1048576; r["memEarly"] = memEarly; r["level"] = player.level.rawValue; r["screen"] = shell.rate
+    r["series"] = series
     let line = "RESULT " + String(data: try! JSONSerialization.data(withJSONObject: r, options: .sortedKeys), encoding: .utf8)!; print(line); if let f = value("--out") { try? line.write(toFile: f, atomically: true, encoding: .utf8) }
     model.quit(); fflush(stdout); exit(0)
   }

@@ -100,3 +100,28 @@ Either question can be left open or refused alone. **Why:** on the owner's Mac t
 never asked for, so the real card stayed silent. A refused microphone still plays the picture and says so.
 
 - `the microphone is asked for even when the camera was allowed long ago`
+
+## D-12 · 2026-12-24 · The sound device may appear late
+
+The picture never waits for sound. Whenever something is plugged in, and 1, 3 and 10 seconds after starting, missing
+sound is looked for and joined to the running picture (one picture pause of about 0.15 s on the owner's card).
+**Why:** the owner replugged the card and it came back silent: its microphone half registered after its camera half.
+
+- `the sound device appears after the picture`
+- `unplugged and plugged back in`
+- `sound that appears after the picture is connected while playing`
+
+## D-13 · 2026-12-24 · Sound that is late fades over to the present
+
+Clock drift is steered at 0.2 % at most, which nobody hears. More than 25 ms late for a whole second is not drift but a
+pause; then sound cross-fades to the present within 10 ms. **Why:** measured on the real card: 109 ms late after a
+pause, still 69 ms twenty seconds later.
+
+- `speakers pause %.0f ms again and again`
+
+## D-14 · 2026-12-24 · A slow link is blamed on the right part
+
+The USB path shows whether a hub is in between. With a hub: plug straight in. Without one: the cable or adapter.
+
+- `a slow link is blamed on the hub or on the cable, whichever it is`
+- `USB 2 speed although plugged straight in: names the cable`
