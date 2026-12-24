@@ -5,6 +5,7 @@
 - Sound comes back after the card is replugged. macOS announces the sound device after the picture; the app only looked once.
 - After a pause (a busy Mac, a new output) sound is back on time in about two seconds. It could stay up to 250 ms late for a minute or more.
 - A card plugged straight in that still runs at USB 2 speed now gets advice about its cable, not about a hub.
+- New icon: the console's HDMI port, lit from inside, readable down to 16 pixels.
 
 ## 0.3.0
 
