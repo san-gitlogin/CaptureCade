@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""THE test command for Silicon Capture.
+"""THE test command for CaptureCade.
 
   tests/run.py              everything that needs no card (about two minutes)
   tests/run.py --quick      static + logic + pixels, no windows (what the commit hook runs)
@@ -16,7 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BUILD, REPORTS = ROOT / "build", ROOT / "tests" / ".reports"
-APP = "Silicon Capture.app/Contents/MacOS/SiliconCapture"
+APP = "CaptureCade.app/Contents/MacOS/CaptureCade"
 CORE = ROOT / "Sources" / "Core"
 SWIFT = ["swiftc", "-O", "-parse-as-library", "-swift-version", "5", "-target", "arm64-apple-macos14.0", "-import-objc-header", str(CORE / "Native.h")]
 BUDGET = json.loads((ROOT / "tests" / "budgets.json").read_text())
@@ -66,6 +66,8 @@ def static():
     links = [f"{p.relative_to(ROOT)} -> {l}" for p, t in text.items() if p.suffix == ".md" for l in re.findall(r"\]\((?!https?:|#|mailto:)([^)#]+)", t) if not (p.parent / l).exists()]
     note("static", "links in the documents work", not links, ", ".join(links)[:300])
     note("static", "a test longer than a minute never blocks the screen", "if seconds <= 60 { window.level = .floating" in text[ROOT / "Sources" / "Mac" / "App.swift"])
+    old = [str(p.relative_to(ROOT)) for p, t in text.items() if ("Sources" in p.parts or "tools" in p.parts or p.name in {"README.md", "AGENTS.md"}) and re.search(r"Silicon ?Capture(?! Development|[)]?[.]app.*before 0[.]4)", t)]
+    note("static", "the old name is gone, the permission identity is not", not old and "<string>local.siliconcapture</string>" in text[ROOT / "tools" / "build.sh"], ", ".join(old))
     calls = [p.name for p, t in text.items() if "Sources" in p.parts and re.search(r"URLSession|NWConnection|CFSocket|import Network\b", t)]
     note("static", "the app never talks to the network", not calls, ", ".join(calls))
     device = [p.name for p, t in text.items() if "Sources" in p.parts and "AudioObjectSetPropertyData" in t]
@@ -141,7 +143,7 @@ def chaos():
 def busy():
     """How much processor everything else is using. Timing on a busy Mac says little about the app."""
     out = sh(["ps", "-Aceo", "pcpu,comm"]).stdout.splitlines()[1:]
-    return sum(float(l.split()[0]) for l in out if "SiliconCapture" not in l and "ps" != l.split(None, 1)[1])
+    return sum(float(l.split()[0]) for l in out if "CaptureCade" not in l and "ps" != l.split(None, 1)[1])
 
 
 def judge(tier, name, r, budget):
@@ -178,17 +180,18 @@ def perf():
 def pad():
     r = sh([ROOT / "tools" / "build_pad.sh"])
     if r.returncode: note("pad", "iPad app compiles", False, (r.stdout + r.stderr)[-400:]); return
-    p = sh([BUILD / "Pad.app/Contents/MacOS/Pad", "--sim", "ps5", "--seconds", "6"], timeout=30)
-    m = re.search(r"phase (\w+) in (\d+) drawn (\d+)", p.stdout)
-    note("pad", "iPad app compiles and plays (Mac Catalyst, not a real iPad)", bool(m) and m[1] == "playing" and int(m[3]) > 180, m[0] if m else p.stderr[-200:])
+    # Opened the way a person opens it. Started straight from a terminal, UIKit itself can abort before the app's code runs.
+    out = Path(tempfile.mkdtemp()); sh(["open", "-n", "-W", "--stdout", out / "o", "--stderr", out / "e", BUILD / "Pad.app", "--args", "--sim", "ps5", "--seconds", "6"], timeout=40)
+    said, err = [(out / f).read_text() if (out / f).exists() else "" for f in "oe"]; m = re.search(r"phase (\w+) in (\d+) drawn (\d+)", said)
+    note("pad", "iPad app compiles and plays (Mac Catalyst, not a real iPad)", bool(m) and m[1] == "playing" and int(m[3]) > 180, m[0] if m else err[-200:])
 
 
 def card():
     """The real card. Works without a console too: then the card's own black picture is what must arrive steadily."""
     found = sh(["ioreg", "-p", "IOUSB", "-l", "-w0"]).stdout; known = re.findall(r'"idVendor" = (4057|1994|21325|13407|10549|7899)\b', found)
     if not known: note("card", "real card", None, "no known capture card is plugged in"); return
-    app = BUILD / "dev" / "Silicon Capture.app"
-    if sh(["pgrep", "-x", "SiliconCapture"]).stdout.strip(): note("card", "real card", None, "the app is open and using it; close it and run again"); return
+    app = BUILD / "dev" / "CaptureCade.app"
+    if sh(["pgrep", "-x", "CaptureCade"]).stdout.strip(): note("card", "real card", None, "the app is open and using it; close it and run again"); return
     def run(seconds, *more):
         out = Path(tempfile.mkdtemp()) / "card.txt"; sh(["open", "-n", app, "--args", "--card-test", "--seconds", seconds, "--out", out, *more])
         for _ in range(seconds * 2 + 24):
@@ -202,7 +205,7 @@ def card():
     note("card", f"{r['card']} opens by itself", r["phase"] == "playing", r["mode"] or r["phase"])
     note("card", "every frame arrives", r["in"] > rate * 0.985, f"{r['in']:.1f} of {rate:.0f} a second, longest wait {r['arrivalMax']:.0f} ms")
     note("card", "none are dropped", r["dropped"] == 0, f"{r['dropped']:.0f}")
-    note("card", "sound is connected", bool(r["sound"]), r["sound"] or "none: allow the microphone for Silicon Capture (its log says why)")
+    note("card", "sound is connected", bool(r["sound"]), r["sound"] or "none: allow the microphone for CaptureCade (its log says why)")
     if r["sound"]:
         note("card", "sound without gaps", r["soundGaps"] == 0, f"{r['soundGaps']} gaps, {r['soundDelay']:.0f} ms")
         l = run(14, "--late-sound", "5") or {}; (REPORTS / "card-late.json").write_text(json.dumps(l, indent=1))
@@ -216,7 +219,7 @@ TIERS = {"static": static, "logic": logic, "pixels": pixels, "stories": stories,
 
 def doctor():
     for name, ok in [("swift and clang (xcode-select --install)", shutil.which("swiftc") and shutil.which("clang")), ("Apple Silicon", os.uname().machine == "arm64"), ("signing identity (~/.siliconcapture-signing)", (Path.home() / ".siliconcapture-signing" / "dev.keychain-db").exists()),
-                     ("build folder reachable (it is a link to the SSD)", BUILD.exists()), ("installed in Applications", Path("/Applications/Silicon Capture.app").exists()), ("Xcode, only for a real iPad", shutil.which("xcodebuild") and sh(["xcodebuild", "-version"]).returncode == 0)]:
+                     ("build folder reachable (it is a link to the SSD)", BUILD.exists()), ("installed in Applications", Path("/Applications/CaptureCade.app").exists()), ("Xcode, only for a real iPad", shutil.which("xcodebuild") and sh(["xcodebuild", "-version"]).returncode == 0)]:
         print(f"  {'yes' if ok else 'no '}  {name}")
 
 

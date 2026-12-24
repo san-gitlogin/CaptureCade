@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0
+
+- The app is now called CaptureCade (it was Silicon Capture). Permissions and settings carry over.
+
 ## 0.3.1
 
 - Sound comes back after the card is replugged. macOS announces the sound device after the picture; the app only looked once.

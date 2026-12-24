@@ -1,6 +1,6 @@
 # Where things stand
 
-Version 0.3.1, 2026-12-24. Local git only; nothing is published.
+Version 0.4.0, 2026-12-24. Local git only; nothing is published.
 
 **Works, measured:** everything in `tests/run.py`. The owner's V-Z632 opens by itself and delivers 30 of 30 frames.
 

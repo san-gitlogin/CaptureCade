@@ -1,6 +1,6 @@
 # Decisions
 
-Why Silicon Capture behaves the way it does. Before changing a behaviour, read its entry. To go against one, add an
+Why CaptureCade behaves the way it does. Before changing a behaviour, read its entry. To go against one, add an
 entry that revises it and says why; never bend a test quietly. `tests/run.py` fails when a test named here is gone.
 
 ## D-01 · 2026-12-24 · One click, no setup
@@ -125,3 +125,12 @@ The USB path shows whether a hub is in between. With a hub: plug straight in. Wi
 
 - `a slow link is blamed on the hub or on the cable, whichever it is`
 - `USB 2 speed although plugged straight in: names the cable`
+
+## D-15 · 2026-12-24 · The name is CaptureCade
+
+Capture card plus arcade, chosen by the owner: a name should say what the app does. The old name was Silicon Capture.
+The hidden identity `local.siliconcapture` and the certificate "Silicon Capture Development" stay as they are: macOS ties
+the camera and microphone permission to them. **Checked:** no match in the US trademark register, on GitHub or Homebrew.
+**Not checked:** the registers of India and Europe, and names that merely sound alike.
+
+- `the old name is gone, the permission identity is not`

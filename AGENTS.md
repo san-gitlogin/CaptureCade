@@ -1,4 +1,4 @@
-# Agent instructions: Silicon Capture
+# Agent instructions: CaptureCade
 
 The shared brief for every AI assistant here (Claude, Codex, Copilot, Gemini, Cursor). Read it before changing anything.
 

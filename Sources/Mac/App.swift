@@ -34,7 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let store: UserDefaults? = sim == nil ? .standard : nil
     model = Model(player: player, source: sim ?? Capture(), store: store)
     window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 630), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
-    window.title = "Silicon Capture"; window.titleVisibility = .hidden; window.titlebarAppearsTransparent = true; window.backgroundColor = .black; window.minSize = NSSize(width: 640, height: 360); window.isReleasedWhenClosed = false; window.delegate = self
+    window.title = "CaptureCade"; window.titleVisibility = .hidden; window.titlebarAppearsTransparent = true; window.backgroundColor = .black; window.minSize = NSSize(width: 640, height: 360); window.isReleasedWhenClosed = false; window.delegate = self
     window.collectionBehavior = .fullScreenPrimary; window.appearance = NSAppearance(named: .darkAqua)
     view = GameView(player); window.contentView = view; view.moved = { [weak self] in self?.wake() }; view.doubleClick = { [weak self] in self?.window.toggleFullScreen(nil) }
     host = ClearHost(rootView: Root(shell: shell, model: model, full: { [weak self] in self?.window.toggleFullScreen(nil) }, settings: { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera")!) }))
@@ -74,7 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   func validateMenuItem(_ m: NSMenuItem) -> Bool { switch m.action { case #selector(mute): m.state = model.muted ? .on : .off; case #selector(details): m.state = model.showDetails ? .on : .off; case #selector(fill(_:)): m.state = model.fill.rawValue == m.tag ? .on : .off; default: break }; return true }
   private func buildMenu() {
     let bar = NSMenu(), app = NSMenu(), v = NSMenu(title: "Game"), h = NSMenu(title: "Help")
-    app.addItem(withTitle: "About Silicon Capture", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: ""); app.addItem(.separator()); app.addItem(withTitle: "Hide Silicon Capture", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"); app.addItem(withTitle: "Quit Silicon Capture", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    app.addItem(withTitle: "About CaptureCade", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: ""); app.addItem(.separator()); app.addItem(withTitle: "Hide CaptureCade", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"); app.addItem(withTitle: "Quit CaptureCade", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     let f = v.addItem(withTitle: "Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f"); f.keyEquivalentModifierMask = []
     for (t, a, k) in [("Mute", #selector(mute), "m"), ("Show Details", #selector(details), "i")] { let i = v.addItem(withTitle: t, action: a, keyEquivalent: k); i.target = self; i.keyEquivalentModifierMask = [] }
     v.addItem(.separator()); for (i, t) in ["Smooth Motion Off", "Smooth Motion 60", "Smooth Motion Highest"].enumerated() { let m = v.addItem(withTitle: t, action: #selector(fill(_:)), keyEquivalent: "\(i)"); m.tag = i; m.target = self }
@@ -88,7 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if let s = value("--late-sound").flatMap(Double.init) { Capture.deafUntil = CACurrentMediaTime() + s }
     model.measuring = true; model.sound.change { $0.silentOutput = true }; let seconds = value("--seconds").flatMap(Double.init) ?? 12
     // Short tests float above everything and ignore the mouse. A long one is an ordinary window that can be moved, covered and closed.
-    if seconds <= 60 { window.level = .floating; window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]; window.ignoresMouseEvents = true; window.orderFrontRegardless() } else { window.title = "Silicon Capture: long test, close it any time"; window.titleVisibility = .visible; window.orderBack(nil) }
+    if seconds <= 60 { window.level = .floating; window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]; window.ignoresMouseEvents = true; window.orderFrontRegardless() } else { window.title = "CaptureCade: long test, close it any time"; window.titleVisibility = .visible; window.orderBack(nil) }
     measureFrom(); DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { self.finish() }
   }
   /// Every ten seconds: processor seconds so far, memory, sound delay, sound gaps, pictures in.

@@ -1,6 +1,6 @@
 ---
-name: silicon-capture-testing
-description: Run, read and extend the Silicon Capture tests. Use after any change to Sources, when a test fails, when a bug is reported, or when asked about speed, delay, dropped frames, memory or stability.
+name: capturecade-testing
+description: Run, read and extend the CaptureCade tests. Use after any change to Sources, when a test fails, when a bug is reported, or when asked about speed, delay, dropped frames, memory or stability.
 ---
 1. `tests/run.py --quick` while working; `tests/run.py` before done; add `--card` when a card is plugged in and the app is closed.
 2. A reported bug: write the test first (pure logic in `tests/logic.swift`, pixels in `tests/pixels.swift`, whole-app behaviour as a line in `STORIES`), show it failing, then fix.

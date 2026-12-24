@@ -6,7 +6,7 @@ swiftc -O -wmo -swift-version 5 -sdk $S -target $T -Fsystem $S/System/iOSSupport
 cp Sources/Core/Shaders.metal $A/Resources/
 cat > $A/Info.plist <<P
 <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>local.siliconcapture.pad</string><key>CFBundleName</key><string>Silicon Capture</string><key>CFBundleExecutable</key><string>Pad</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>$V</string><key>CFBundleVersion</key><string>2</string>
+<key>CFBundleIdentifier</key><string>local.siliconcapture.pad</string><key>CFBundleName</key><string>CaptureCade</string><key>CFBundleExecutable</key><string>Pad</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>$V</string><key>CFBundleVersion</key><string>2</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string><key>UIDeviceFamily</key><array><integer>2</integer></array><key>NSCameraUseExternalDeviceType</key><true/>
 <key>NSCameraUsageDescription</key><string>iPadOS treats capture cards as cameras. This shows the picture from yours.</string><key>NSMicrophoneUsageDescription</key><string>Plays the sound from your capture card.</string></dict></plist>
 P

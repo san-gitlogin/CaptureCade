@@ -138,7 +138,7 @@ final class Capture: NSObject, CardSource, AVCaptureVideoDataOutputSampleBufferD
 
 /// A small log that explains what happened with a card. It never holds pictures or sound.
 enum Log {
-  static let file: URL = { let d = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0].appendingPathComponent("Logs/Silicon Capture"); try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true); return d.appendingPathComponent("log.txt") }()
+  static let file: URL = { let d = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0].appendingPathComponent("Logs/CaptureCade"); try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true); return d.appendingPathComponent("log.txt") }()
   private static let q = DispatchQueue(label: "log", qos: .utility), stamp: DateFormatter = { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm:ss"; return f }()
   static var on = true // tests stay out of the real log
   static func write(_ s: String) { guard on else { return }; q.async {

@@ -57,7 +57,7 @@ private struct Status: View {
     case .starting: "Opening \(model.card?.name ?? "your card")…"
     case .permission: "Capture cards count as a camera and a microphone, so the system asks for each, once. Your own camera and microphone are never used."
     case .noPicture: "Check that the console is on, with its HDMI cable in the card’s input."
-    case .blocked: "Capture cards count as cameras. Turn on Silicon Capture under Camera and under Microphone."
+    case .blocked: "Capture cards count as cameras. Turn on CaptureCade under Camera and under Microphone."
     case .ask(let c): "“\(c.name)” is connected, but it does not say what it is."; case .playing: "" } }
 }
 
@@ -117,7 +117,7 @@ private struct HintView: View {
     case .slowCable: "The card is plugged straight in but runs at USB 2 speed, which rules out 1080p at 60. Use a USB 3 cable or adapter, such as the one that came with it."
     case .black: "Check that the console is awake and its HDMI cable is in the card’s input. If it is, copy protection may be on: on PlayStation 5, turn off Enable HDCP in Settings, System, HDMI."
     case .heat: "Extra picture work is paused until it cools down. The game keeps running."
-    case .silent: "Turn on Silicon Capture under Microphone in System Settings, then open the app again. That is how the card’s sound gets in." } }
+    case .silent: "Turn on CaptureCade under Microphone in System Settings, then open the app again. That is how the card’s sound gets in." } }
 }
 
 private struct Controls: View {

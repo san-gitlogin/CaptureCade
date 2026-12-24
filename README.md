@@ -1,8 +1,8 @@
-<img src="docs/assets/icon.png" width="112" alt="Silicon Capture icon">
+<img src="docs/assets/icon.png" width="112" alt="CaptureCade icon">
 
-# Silicon Capture
+# CaptureCade
 
-Play your console on your Mac through a USB capture card. Open the app and the game is there.
+**Play your console on your Mac, through a USB capture card. Built for Apple silicon.** Open the app and the game is there.
 
 ![The app while playing, with its controls showing](docs/assets/playing.png)
 
@@ -10,7 +10,7 @@ Play your console on your Mac through a USB capture card. Open the app and the g
 
 1. Plug the capture card straight into the Mac, and the console's HDMI cable into the card.
 2. On a PlayStation 5, turn off **Enable HDCP** in Settings, System, HDMI.
-3. Open **Silicon Capture**. The first time, macOS asks for the camera and microphone: that is how it sees capture cards. Click Allow twice.
+3. Open **CaptureCade**. The first time, macOS asks for the camera and microphone: that is how it sees capture cards. Click Allow twice.
 
 Move the mouse for the controls. `F` full screen, `M` mute, `I` details, `0` `1` `2` smooth motion off, 60, highest.
 
@@ -34,7 +34,7 @@ A USB 3 port is needed for 1080p at 60. [More about cards](docs/CARDS.md).
 | "Connect your capture card" | Try another cable or port. Webcams and iPhones are ignored on purpose |
 | A black picture | Is the console awake and its cable in the card's input? Then turn off HDCP |
 | "This connection limits your card" | Plug it into the Mac itself, not a hub |
-| No sound | System Settings, Privacy & Security, Microphone: turn on Silicon Capture |
+| No sound | System Settings, Privacy & Security, Microphone: turn on CaptureCade |
 | Left and right are swapped | Options, Swap left and right sound |
 | Anything else | Help, Show Log in Finder |
 
