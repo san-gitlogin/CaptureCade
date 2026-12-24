@@ -1,0 +1,124 @@
+import AudioToolbox
+import AVFoundation
+import CoreAudio
+import QuartzCore
+#if os(macOS)
+import IOKit
+#endif
+
+/// Where pictures come from: a real card, or the simulated one used for tests.
+protocol CardSource: AnyObject {
+  var onFrame: ((CVPixelBuffer, Double) -> Void)? { get set }
+  var onSound: ((UnsafeMutableAudioBufferListPointer, AudioStreamBasicDescription, Int) -> Void)? { get set }
+  var onCards: (() -> Void)? { get set }
+  var onTrouble: ((String) -> Void)? { get set }
+  func cards() -> [Card]
+  func modes(_ c: Card) -> [Mode]
+  func start(_ c: Card, _ m: Mode, done: @escaping (String?) -> Void)
+  func stop()
+  /// True when the card sits on a USB 2 connection.
+  func slowLink(_ c: Card) -> Bool
+}
+
+/// USB cards that follow the USB Video Class standard. macOS and iPadOS carry the driver, so there is nothing to install.
+final class Capture: NSObject, CardSource, AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate {
+  var onFrame: ((CVPixelBuffer, Double) -> Void)?, onSound: ((UnsafeMutableAudioBufferListPointer, AudioStreamBasicDescription, Int) -> Void)?, onCards: (() -> Void)?, onTrouble: ((String) -> Void)?
+  private var session: AVCaptureSession?, locked: AVCaptureDevice?, tokens: [NSObjectProtocol] = []
+  private let control = DispatchQueue(label: "card", qos: .userInitiated), pictures = DispatchQueue(label: "frames", qos: .userInteractive), sounds = DispatchQueue(label: "samples", qos: .userInteractive)
+
+  override init() {
+    super.init()
+    for n in [AVCaptureDevice.wasConnectedNotification, AVCaptureDevice.wasDisconnectedNotification] {
+      tokens.append(NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in self?.onCards?() }) }
+  }
+  private func devices(_ t: AVMediaType) -> [AVCaptureDevice] {
+    AVCaptureDevice.DiscoverySession(deviceTypes: t == .video ? [.external] : [.microphone, .external], mediaType: t, position: .unspecified).devices }
+
+  func cards() -> [Card] {
+    devices(.video).map { d in
+      let (v, p) = Card.ids(from: d.modelID); var c = Card(id: d.uniqueID, name: d.localizedName, vendor: v, product: p)
+      c.isPhoneOrBuiltIn = d.isContinuityCamera || d.manufacturer == "Apple Inc." || d.modelID.hasPrefix("iPhone") || d.modelID.hasPrefix("iPad")
+      #if os(macOS)
+      c.isVirtual = d.transportType == 0x76697274 // 'virt'
+      #endif
+      return c }
+  }
+  func modes(_ c: Card) -> [Mode] {
+    guard let d = devices(.video).first(where: { $0.uniqueID == c.id }) else { return [] }
+    return d.formats.enumerated().flatMap { i, f in
+      let s = CMVideoFormatDescriptionGetDimensions(f.formatDescription), k = CMFormatDescriptionGetMediaSubType(f.formatDescription), code = String(bytes: [24, 16, 8, 0].map { UInt8((k >> $0) & 255) }, encoding: .ascii) ?? ""
+      return f.videoSupportedFrameRateRanges.enumerated().map { Mode(width: Int(s.width), height: Int(s.height), rate: $1.maxFrameRate, code: code, format: i, range: $0) } }
+  }
+
+  func start(_ c: Card, _ m: Mode, done: @escaping (String?) -> Void) { control.async { [self] in
+    close()
+    guard let d = devices(.video).first(where: { $0.uniqueID == c.id }), m.format < d.formats.count else { done("The card went away"); return }
+    let s = AVCaptureSession(); s.beginConfiguration()
+    do {
+      let i = try AVCaptureDeviceInput(device: d); guard s.canAddInput(i) else { done("The system refused this card"); return }
+      s.addInput(i)
+      let o = AVCaptureVideoDataOutput(); o.alwaysDiscardsLateVideoFrames = true; o.setSampleBufferDelegate(self, queue: pictures)
+      guard s.canAddOutput(o) else { done("The system refused this card"); return }; s.addOutput(o)
+      // Keep the device locked while it runs: macOS may otherwise put its own idea of a format back when the session starts.
+      try d.lockForConfiguration(); locked = d
+      let f = d.formats[m.format], r = f.videoSupportedFrameRateRanges[min(m.range, f.videoSupportedFrameRateRanges.count - 1)]
+      d.activeFormat = f; d.activeVideoMinFrameDuration = r.minFrameDuration; d.activeVideoMaxFrameDuration = r.minFrameDuration
+      // Ask for the card's own layout when the GPU can read it, so nothing is converted twice.
+      let native = CMFormatDescriptionGetMediaSubType(f.formatDescription), offered = o.availableVideoPixelFormatTypes
+      let pick = Engine.layouts.contains(native) && offered.contains(native) ? native : Engine.layouts.first(where: offered.contains) ?? kCVPixelFormatType_32BGRA
+      o.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: pick, kCVPixelBufferMetalCompatibilityKey as String: true, kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()]
+      if AVCaptureDevice.authorizationStatus(for: .audio) == .authorized, let a = sound(for: c, d), let ai = try? AVCaptureDeviceInput(device: a), s.canAddInput(ai) {
+        s.addInput(ai); let ao = AVCaptureAudioDataOutput(); ao.setSampleBufferDelegate(self, queue: sounds); if s.canAddOutput(ao) { s.addOutput(ao) }
+        Log.write("sound from \(a.localizedName) [\(a.modelID)]")
+      } else { Log.write("no sound device matched") }
+    } catch { s.commitConfiguration(); unlock(); done(error.localizedDescription); return }
+    s.commitConfiguration(); session = s
+    for n in [AVCaptureSession.runtimeErrorNotification, AVCaptureSession.wasInterruptedNotification] {
+      tokens.append(NotificationCenter.default.addObserver(forName: n, object: s, queue: .main) { [weak self] x in
+        self?.onTrouble?((x.userInfo?[AVCaptureSessionErrorKey] as? NSError)?.localizedDescription ?? "Another app took over the card") }) }
+    s.startRunning()
+    let now = CMVideoFormatDescriptionGetDimensions(d.activeFormat.formatDescription)
+    Log.write("asked for \(m.label) \(m.code); running \(now.width)x\(now.height) at \(String(format: "%.3f", 1 / max(0.001, d.activeVideoMinFrameDuration.seconds)))")
+    done(s.isRunning ? nil : "The card did not start")
+  } }
+  private func sound(for c: Card, _ d: AVCaptureDevice) -> AVCaptureDevice? {
+    let all = devices(.audio)
+    #if os(macOS)
+    if let l = d.linkedDevices.first(where: { $0.hasMediaType(.audio) }) { return l }
+    return all.first { c.matches(soundModel: $0.modelID, name: $0.localizedName) } // never fall back to a microphone
+    #else
+    return all.first // iPadOS offers one input and routes it to the USB device itself
+    #endif
+  }
+  private func unlock() { locked?.unlockForConfiguration(); locked = nil }
+  private func close() { if tokens.count > 2 { tokens[2...].forEach(NotificationCenter.default.removeObserver); tokens.removeSubrange(2...) }; session?.stopRunning(); session = nil; unlock() }
+  func stop() { control.async { self.close() } }
+
+  func captureOutput(_ o: AVCaptureOutput, didOutput s: CMSampleBuffer, from c: AVCaptureConnection) {
+    if let b = CMSampleBufferGetImageBuffer(s) { onFrame?(b, CACurrentMediaTime()); return }
+    guard let f = CMSampleBufferGetFormatDescription(s), let d = CMAudioFormatDescriptionGetStreamBasicDescription(f)?.pointee else { return }
+    try? s.withAudioBufferList { list, _ in onSound?(list, d, CMSampleBufferGetNumSamples(s)) }
+  }
+
+  func slowLink(_ c: Card) -> Bool {
+    #if os(macOS)
+    guard c.vendor != 0 else { return false }
+    let q = IOServiceMatching("IOUSBHostDevice") as NSMutableDictionary; q["idVendor"] = c.vendor; q["idProduct"] = c.product
+    let s = IOServiceGetMatchingService(kIOMainPortDefault, q); guard s != 0 else { return false }; defer { IOObjectRelease(s) }
+    return ((IORegistryEntryCreateCFProperty(s, "Device Speed" as CFString, nil, 0)?.takeRetainedValue() as? Int) ?? 9) <= 2
+    #else
+    return false
+    #endif
+  }
+}
+
+/// A small log that explains what happened with a card. It never holds pictures or sound.
+enum Log {
+  static let file: URL = { let d = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0].appendingPathComponent("Logs/Silicon Capture"); try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true); return d.appendingPathComponent("log.txt") }()
+  private static let q = DispatchQueue(label: "log", qos: .utility), stamp: DateFormatter = { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm:ss"; return f }()
+  static var on = true // tests stay out of the real log
+  static func write(_ s: String) { guard on else { return }; q.async {
+    if let n = try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int, n > 500_000 { try? FileManager.default.removeItem(at: file) }
+    let line = Data("\(stamp.string(from: Date())) \(s)\n".utf8)
+    if let h = try? FileHandle(forWritingTo: file) { h.seekToEndOfFile(); h.write(line); try? h.close() } else { try? line.write(to: file) } } }
+}

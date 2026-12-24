@@ -1,0 +1,120 @@
+// Everything that is pure logic: which card, which mode, which picture at which refresh, and the sound clock.
+import Foundation
+var failures = 0
+func check(_ ok: Bool, _ what: String) { print(ok ? "  ok  " : "  FAIL", what); if !ok { failures += 1 } }
+struct Rand { var s: UInt64 = 7; mutating func next() -> Double { s = s &* 6364136223846793005 &+ 1442695040888963407; return Double(s >> 33) / Double(1 << 31) } ; mutating func gauss() -> Double { (0..<6).map { _ in next() }.reduce(0, +) / 3 - 1 } }
+
+func cards() {
+  print("Cards")
+  func m(_ w: Int, _ h: Int, _ c: String, _ r: [Double]) -> [Mode] { r.map { Mode(width: w, height: h, rate: $0, code: c) } }
+  // Read from the owner's V-Z632 (MS2130) on a USB 2 hub, 2026-12-24.
+  let vz = m(640,480,"yuvs",[60,30,20,10]) + m(640,480,"420v",[60,50,30,20,10]) + m(720,480,"yuvs",[60,30,20,10]) + m(720,576,"yuvs",[50,25,20,10]) + m(720,576,"420v",[60,50,30,20,10]) + m(1280,720,"420v",[60,50,30,20,10]) + m(1280,720,"yuvs",[20,10])
+    + m(1280,960,"420v",[60,50,30,20,10]) + m(1360,768,"420v",[60,50,30,20,10]) + m(1600,1200,"420v",[50,30,25,20,10]) + m(1920,1080,"420v",[50,30,25,20,10]) + m(1920,1080,"yuvs",[10,5])
+  check(Mode.ranked(vz)[0].label == "1080p  30 fps", "V-Z632 on USB 2: 1080p30, not the 1080p50 that stutters with a 60 Hz console")
+  check(Mode.ranked(vz + m(1920,1080,"yuvs",[60]) + m(1920,1080,"420v",[60]))[0] == Mode(width: 1920, height: 1080, rate: 60, code: "yuvs"), "1080p60 uncompressed wins as soon as a card offers it")
+  // MS2109 as macOS and Windows listed it (rickmakes.com).
+  let ms = m(1920,1080,"yuvs",[5]) + m(1920,1080,"420v",[30.00003,25,20,10,5]) + m(1600,1200,"420v",[30.00003]) + m(1280,960,"420v",[50,30]) + m(1280,720,"420v",[60.00024,50,30]) + m(1280,720,"yuvs",[10]) + m(720,480,"420v",[60.00024])
+  check(Mode.ranked(ms)[0] == Mode(width: 1920, height: 1080, rate: 30.00003, code: "420v"), "MS2109: 1080p30, not the raw 1080p that runs at 5 fps")
+  // Magewell USB Capture HDMI as macOS listed it (ffmpeg ticket 9505).
+  let mw = [(640,360),(720,480),(1280,720),(1280,1024),(1600,1200),(1680,1050),(1920,1080),(1920,1200),(2048,1080)].flatMap { m($0.0,$0.1,"yuvs",[59.99988]) }
+  check(Mode.ranked(mw)[0].label == "1080p  60 fps", "Magewell: 1920x1080, not 1920x1200 or 2048x1080")
+  let big = m(3840,2160,"420v",[60,30]) + m(2560,1440,"yuvs",[120,60]) + m(1920,1080,"yuvs",[240,120,60])
+  check(Mode.ranked(big)[0].label == "4K  60 fps", "4K60 card: 4K60")
+  check(Mode.ranked(m(3840,2160,"420v",[30]) + m(2560,1440,"420v",[60]) + m(1920,1080,"yuvs",[60]))[0].label == "1440p  60 fps", "4K30/1440p60 card: 1440p60")
+  check(Mode.choices(vz).filter { $0.label == "720p  60 fps" }.count == 1, "menu lists each size and rate once")
+  func k(_ n: String, _ v: Int = 0, phone: Bool = false, virt: Bool = false) -> Card.Kind { var c = Card(id: "1", name: n, vendor: v); c.isPhoneOrBuiltIn = phone; c.isVirtual = virt; return c.kind }
+  check(k("V-Z632", 0x345f) == .card && k("USB Video", 0x534d) == .card && k("Cam Link 4K", 0x0fd9) == .card && k("Live Gamer Ultra 2.1-Video") == .card, "real cards are recognised")
+  check(k("iPhone 2020 Camera", phone: true) == .never && k("OBS Virtual Camera", virt: true) == .never && k("Elgato Facecam", 0x0fd9) == .never && k("Logitech BRIO") == .never, "iPhones, webcams and virtual cameras never are")
+  check(k("Mystery Device") == .unsure, "an unknown device is asked about, not opened")
+  let c = Card(id: "1", name: "V-Z632", vendor: 13407, product: 8496)
+  check(c.matches(soundModel: "V-Z632:345F:2130", name: "x") && !c.matches(soundModel: "Digital Mic", name: "MacBook Pro Microphone"), "sound is matched by hardware, never the Mac's microphone")
+  check(Card.ids(from: "UVC Camera VendorID_13407 ProductID_8496") == (13407, 8496), "USB identity is read")
+}
+
+struct Result { var shown = 0, repeats = 0, skips = 0, worst = 0.0, delay = 0.0, evenness = 0.0 }
+/// Plays a game through the pacer against a screen. `game` = new pictures per second inside a `signal` Hz stream.
+func play(signal: Double, game: Double, screen: Double, rate: Double, seconds: Double = 60, jitter: Double = 0.0012, dips: Bool = false) -> Result {
+  var p = Pacer<Int>(), r = Rand(), res = Result(); p.refresh = 1 / screen
+  var arrivals: [(Double, Int)] = [], t = 0.0031, id = -1, content = 0.0
+  while t < seconds { let pace = dips && Int(t) % 5 == 4 ? game * 0.67 : game; content += pace / signal; arrivals.append((t + abs(r.gauss()) * jitter * 1.5, Int(content + 1e-6))); t += 1 / signal }
+  var a = 0, now = 0.0, last = -1.0, lastSeen = 0.0, positions: [Double] = [], delays: [Double] = []; id = -1
+  while now < seconds {
+    while a < arrivals.count, arrivals[a].0 <= now { let (x, c) = arrivals[a]; p.heard(x); if c != id { let g = p.gap(x), n = id < 0 ? 1 : p.pictures(for: g, upTo: rate); id = c; p.add(c, at: x, gap: g, count: n) }; a += 1 }
+    if let s = p.tick(now) { let pos = Double(s.content) - 1 + s.t; if now > 2 { res.shown += 1; if last >= 0, pos <= last { res.repeats += 1 }; positions.append(now - lastSeen); if s.t > 0.999 { delays.append(now - s.arrival) } }; last = pos; lastSeen = now }
+    now += 1 / screen
+  }
+  res.skips = p.skipped; let usual = positions.sorted()[positions.count / 2]; res.worst = positions.max()! * 1000
+  res.evenness = Double(positions.filter { abs($0 - usual) < 0.0005 }.count) / Double(positions.count); res.delay = delays.reduce(0, +) / Double(delays.count) * 1000; return res
+}
+func pacing() {
+  print("Pacing, one minute each, with USB timing jitter")
+  func t(_ name: String, _ r: Result, fps: Double, even: Double, delay: Double, skips: Int = 6) {
+    let got = Double(r.shown) / 58
+    check(abs(got - fps) < fps * 0.01 && r.evenness >= even && r.delay < delay && r.skips <= skips && r.repeats == 0, String(format: "%@: %.1f shown/s, %.2f%% evenly spaced, worst wait %.1f ms, delay %.1f ms, %d skipped", name, got, r.evenness * 100, r.worst, r.delay, r.skips)) }
+  t("GTA 6 (30 in 60) on a 60 Hz Mac", play(signal: 59.94, game: 29.97, screen: 60, rate: 60), fps: 59.9, even: 0.99, delay: 36)
+  t("GTA 6 on a 120 Hz screen, 60", play(signal: 59.94, game: 29.97, screen: 120, rate: 60), fps: 59.9, even: 0.98, delay: 26)
+  t("GTA 6 on a 120 Hz screen, 120", play(signal: 59.94, game: 29.97, screen: 120, rate: 120), fps: 119.8, even: 0.97, delay: 38)
+  t("GTA 6 through a 1080p30 card, 60 Hz", play(signal: 29.97, game: 29.97, screen: 60, rate: 60), fps: 59.9, even: 0.99, delay: 36)
+  t("60 fps game, 60 Hz", play(signal: 59.94, game: 59.94, screen: 60, rate: 60), fps: 59.9, even: 0.99, delay: 19)
+  t("60 fps game, card runs fast, 60 Hz", play(signal: 60.06, game: 60.06, screen: 60, rate: 60), fps: 59.9, even: 0.99, delay: 21)
+  t("60 fps game, 120 Hz", play(signal: 59.94, game: 59.94, screen: 120, rate: 60), fps: 59.9, even: 0.98, delay: 10)
+  t("60 fps game made 120", play(signal: 59.94, game: 59.94, screen: 120, rate: 120), fps: 119.8, even: 0.97, delay: 21)
+  t("120 fps signal, 60 Hz", play(signal: 119.88, game: 119.88, screen: 60, rate: 60), fps: 59.9, even: 0.98, delay: 10, skips: 99999)
+  t("motion filling off", play(signal: 59.94, game: 29.97, screen: 60, rate: 0), fps: 29.97, even: 0.98, delay: 19)
+  let d = play(signal: 59.94, game: 29.97, screen: 60, rate: 60, dips: true); check(d.worst < 51 && Double(d.shown) / 58 > 56, String(format: "game dips to 20 fps: still %.1f shown/s, worst wait %.1f ms", Double(d.shown) / 58, d.worst))
+}
+
+func governor() {
+  print("Slow graphics chips")
+  // Cost per picture at each level, relative; `power` 1 = this Mac at its lowest clock.
+  func run(_ costMs: [Double], seconds: Double, heat: ClosedRange<Double>? = nil) -> (Governor, late: Int, changes: Int) {
+    var g = Governor(), t = 0.0, late = 0, changes = 0, l = g.level
+    while t < seconds { let c = costMs[g.level.rawValue] * (heat?.contains(t) == true ? 4 : 1); let miss = c > 12; if miss, t > 6 { late += 1 }; g.finished(at: t, gpu: c / 1000, missed: miss); if g.level != l { l = g.level; changes += 1 }; t += 1.0 / 60 }
+    return (g, late, changes) }
+  let fine = run([4, 3, 1.5, 1], seconds: 120); check(fine.0.level == .full && fine.changes == 0, "enough power: full quality, never touched")
+  let weak = run([14, 13, 5, 1], seconds: 600); check(weak.0.level != .full && weak.changes < 12, "too little: settles at \(weak.0.level) with \(weak.changes) changes in ten minutes")
+  let hot = run([4, 3.5, 2, 1], seconds: 200, heat: 30...60); check(hot.0.level == .full, "another app hogs the GPU for 30 s: gives way, then comes back")
+  var f = Governor(); f.floor = .lightScaling; check(f.level == .lightScaling, "heat or Low Power Mode lowers it at once")
+}
+
+func sound() {
+  print("Sound, ten minutes each")
+  func run(_ name: String, inRate: Double, outRate: Double, ppm: Double, chunk: Int, pull: Int, jitter: Double, maxDelay: Double, floor: Double = 80, stall: Bool = false, hold: Double = 0, minutes: Double = 10) {
+    let s = sc_sound_new(inRate, outRate)!; sc_sound_hold(s, hold); var r = Rand(), t = 0.0, next = 0.0, phase = 0.0, l = [Float](repeating: 0, count: chunk), o = [Float](repeating: 0, count: pull), q = o, tail: [Float] = [], gapsAt10 = UInt64(0), delay = 0.0, dn = 0.0
+    let real = inRate * (1 + ppm / 1e6), f = 997.0, end = minutes * 60, take = 65536; var due = 0.0
+    while t < end {
+      while due <= t { if !(stall && next > 120 && next < 120.4) { for i in 0..<chunk { l[i] = Float(0.5 * sin(phase)); phase += 2 * .pi * f / inRate; if phase > 2 * .pi { phase -= 2 * .pi } }; sc_sound_write(s, l, l, 1, Int32(chunk)) }; next += Double(chunk) / real; due = next + r.next() * jitter }
+      sc_sound_read(s, &o, &q, Int32(pull)); if t > end - Double(take + pull) / outRate, tail.count < take { tail += o.prefix(take - tail.count) }
+      if t < 10 { gapsAt10 = sc_sound_state(s).gaps } else { delay += sc_sound_state(s).delayMs; dn += 1 }
+      t += Double(pull) / outRate
+    }
+    // Fit a sine to each 40 ms and measure everything that is not the sine. Short windows, because speed is allowed to drift slowly.
+    let st = sc_sound_state(s); sc_sound_free(s); let n = 1920; var each: [Double] = []
+    for at in stride(from: 0, to: tail.count - n, by: n) {
+      var w = 2 * .pi * f / outRate, a = 0.0, b = 0.0, d = 0.0, rest = 0.0
+      for pass in 0..<6 { // unknowns: cos, sin, offset, frequency change
+        var m = [[Double]](repeating: [Double](repeating: 0, count: 5), count: 4); rest = 0
+        for i in 0..<n { let x = Double(i) - Double(n) / 2, c = cos(w * x), sn = sin(w * x), y = Double(tail[at + i]), g = [c, sn, 1, x * (-a * sn + b * c)], e = y - a * c - b * sn - d; rest += e * e
+          for j in 0..<4 { for k in 0..<4 { m[j][k] += g[j] * g[k] }; m[j][4] += g[j] * y } }
+        let size = pass == 0 ? 3 : 4
+        for j in 0..<size { let v = m[j][j]; for k in j..<5 { m[j][k] /= v }; for o in 0..<size where o != j { let q = m[o][j]; for k in j..<5 { m[o][k] -= q * m[j][k] } } }
+        if pass < 5 { a = m[0][4]; b = m[1][4]; d = m[2][4]; if pass > 0 { w += m[3][4] } }
+      }
+      each.append(10 * log10((a * a + b * b) / 2 / max(1e-20, rest / Double(n))))
+    }
+    let best = each.min()!
+    let extra = st.gaps - gapsAt10; delay /= dn
+    check(extra <= (stall ? 2 : 0) && delay < maxDelay && delay >= hold * 0.9 && best > floor, String(format: "%@: %d gaps, delay %.1f ms, noise and distortion %.0f dB below the tone, speed %+.0f ppm", name, extra, delay, best, st.ratePpm))
+  }
+  let jobs: [() -> Void] = [
+    { run("same clocks, 48 kHz", inRate: 48000, outRate: 48000, ppm: 0, chunk: 512, pull: 512, jitter: 0.001, maxDelay: 25) },
+    { run("card 150 ppm fast", inRate: 48000, outRate: 48000, ppm: 150, chunk: 512, pull: 512, jitter: 0.001, maxDelay: 25) },
+    { run("card 300 ppm slow", inRate: 48000, outRate: 48000, ppm: -300, chunk: 480, pull: 512, jitter: 0.002, maxDelay: 28) },
+    { run("44.1 kHz output", inRate: 48000, outRate: 44100, ppm: 50, chunk: 512, pull: 512, jitter: 0.001, maxDelay: 25) },
+    { run("96 kHz card", inRate: 96000, outRate: 48000, ppm: 50, chunk: 1024, pull: 512, jitter: 0.001, maxDelay: 25) },
+    { run("rough USB timing, big chunks", inRate: 48000, outRate: 48000, ppm: 80, chunk: 1024, pull: 512, jitter: 0.008, maxDelay: 55) },
+    { run("card stops for 0.4 s", inRate: 48000, outRate: 48000, ppm: 20, chunk: 512, pull: 512, jitter: 0.001, maxDelay: 30, stall: true) },
+    { run("held back 40 ms to match the picture", inRate: 48000, outRate: 48000, ppm: 60, chunk: 512, pull: 512, jitter: 0.001, maxDelay: 58, hold: 40) } ]
+  DispatchQueue.concurrentPerform(iterations: jobs.count) { jobs[$0]() }
+}
+@main struct Main { static func main() { setvbuf(stdout, nil, _IOLBF, 0); cards(); pacing(); governor(); sound(); print(failures == 0 ? "LOGIC PASS" : "LOGIC FAIL: \(failures)"); exit(failures == 0 ? 0 : 1) } }

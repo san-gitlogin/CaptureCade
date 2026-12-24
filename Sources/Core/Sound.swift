@@ -1,0 +1,80 @@
+import AudioToolbox
+import AVFoundation
+import CoreAudio
+
+/// The card's sound, played through whatever output the person has chosen in the system, and never changing that device.
+final class Sound {
+  private let engine = AVAudioEngine()
+  private var node: AVAudioSourceNode?, core: OpaquePointer?, inRate = 0.0, relabel = false, watch: NSObjectProtocol?, scratch: [Float] = []
+  private let gate = DispatchQueue(label: "sound")
+  var volume: Float = 1 { didSet { gate.async { [self] in if let core { sc_sound_volume(core, muted ? 0 : curve(volume)) } } } }
+  var muted = false { didSet { let v = volume; volume = v } }
+  var swapSides = false
+  /// Silent tests still run the whole path.
+  var silentOutput = false
+  /// Set by the owner of this object: true when a lone 96 kHz channel is really 48 kHz stereo.
+  var mislabelled: (Int, Double) -> Bool = { _, _ in false }
+  private(set) var heardSomething = false, format = ""
+  private func curve(_ v: Float) -> Float { v * v } // even steps to the ear
+
+  init() {
+    watch = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in // headphones plugged in, output changed
+      guard let self else { return }; self.gate.async { if self.inRate > 0 { self.open(self.inRate) } } }
+  }
+  deinit { if let watch { NotificationCenter.default.removeObserver(watch) }; engine.stop(); sc_sound_free(core) }
+
+  private func open(_ rate: Double) {
+    engine.stop(); if let node { engine.detach(node) }; let old = core; core = nil; node = nil
+    let out = engine.outputNode.outputFormat(forBus: 0); inRate = rate
+    guard out.sampleRate > 0, out.channelCount > 0, let f = AVAudioFormat(standardFormatWithSampleRate: out.sampleRate, channels: 2), let c = sc_sound_new(rate, out.sampleRate) else { sc_sound_free(old); return }
+    sc_sound_volume(c, muted ? 0 : curve(volume)); sc_sound_hold(c, hold)
+    let n = AVAudioSourceNode(format: f) { _, _, count, list in
+      let b = UnsafeMutableAudioBufferListPointer(list); guard b.count > 1, let l = b[0].mData, let r = b[1].mData else { return noErr }
+      sc_sound_read(c, l.assumingMemoryBound(to: Float.self), r.assumingMemoryBound(to: Float.self), Int32(count)); return noErr }
+    engine.attach(n); engine.connect(n, to: engine.mainMixerNode, format: f); engine.mainMixerNode.outputVolume = silentOutput ? 0 : 1
+    engine.prepare(); do { try engine.start(); node = n; core = c } catch { Log.write("sound output: \(error.localizedDescription)"); sc_sound_free(c) }
+    sc_sound_free(old)
+  }
+  func stop() { gate.async { [self] in engine.stop(); if let node { engine.detach(node) }; sc_sound_free(core); core = nil; node = nil; inRate = 0; heardSomething = false; format = "" } }
+
+  private var hold = 0.0
+  /// Keeps sound with the picture. Bluetooth headphones are already later than the picture; nothing is added then.
+  func follow(pictureDelay ms: Double) { gate.async { [self] in
+    let out = (engine.outputNode.presentationLatency + engine.outputNode.auAudioUnit.latency) * 1000, want = max(0, min(80, ms - out)); guard abs(want - hold) > 4 else { return }
+    hold = want; if let core { sc_sound_hold(core, want) } } }
+  var state: (SCSoundState, outputMs: Double) { gate.sync { (core.map { sc_sound_state($0) } ?? SCSoundState(), engine.outputNode.presentationLatency * 1000) } }
+
+  /// Any PCM a card can send: 16, 24 or 32 bit, float, planar or not, one to eight channels.
+  func feed(_ list: UnsafeMutableAudioBufferListPointer, _ d: AudioStreamBasicDescription, frames: Int) {
+    let channels = Int(d.mChannelsPerFrame), planar = d.mFormatFlags & kAudioFormatFlagIsNonInterleaved != 0, float = d.mFormatFlags & kAudioFormatFlagIsFloat != 0, bits = Int(d.mBitsPerChannel)
+    guard d.mFormatID == kAudioFormatLinearPCM, channels > 0, frames > 0, d.mFormatFlags & kAudioFormatFlagIsBigEndian == 0 else { return }
+    let bytes = max(1, planar ? Int(d.mBytesPerFrame) : Int(d.mBytesPerFrame) / channels)
+    func read(_ ch: Int, _ i: Int) -> Float {
+      let b = planar ? list[ch] : list[0]; guard let base = b.mData else { return 0 }
+      let p = base + (planar ? i * bytes : (i * channels + ch) * bytes)
+      if float { return bits == 64 ? Float(p.loadUnaligned(as: Double.self)) : p.loadUnaligned(as: Float.self) }
+      switch bytes {
+      case 2: return Float(p.loadUnaligned(as: Int16.self)) / 32768
+      case 3: return Float((Int32(p.load(fromByteOffset: 2, as: Int8.self)) << 16) | (Int32(p.load(fromByteOffset: 1, as: UInt8.self)) << 8) | Int32(p.load(as: UInt8.self))) / 8_388_608
+      case 4: let v = p.loadUnaligned(as: Int32.self); return bits == 24 && d.mFormatFlags & kAudioFormatFlagIsAlignedHigh == 0 ? Float(v) / 8_388_608 : Float(v) / 2_147_483_648
+      default: return 0 }
+    }
+    let pairs = mislabelled(channels, d.mSampleRate), n = pairs ? frames / 2 : frames; if scratch.count < n * 2 { scratch = [Float](repeating: 0, count: n * 2) }
+    var peak: Float = 0
+    for i in 0..<n {
+      var l: Float, r: Float
+      if pairs { l = read(0, 2 * i + 1); r = read(0, 2 * i) }                 // the card also sends right before left
+      else if channels == 1 { l = read(0, i); r = l }
+      else if channels == 6 || channels == 8 {                                  // surround: centre and rears at -3 dB, no bass channel
+        let c = read(2, i) * 0.7071; l = read(0, i) + c; r = read(1, i) + c
+        for s in stride(from: 4, to: channels, by: 2) { l += read(s, i) * 0.7071; r += read(s + 1, i) * 0.7071 }; l *= 0.6; r *= 0.6
+      } else { l = read(0, i); r = read(1, i) }                                 // 4 channels: AVerMedia repeats 1-2 on 3-4, with crackle
+      if swapSides { swap(&l, &r) }
+      scratch[2 * i] = l; scratch[2 * i + 1] = r; peak = max(peak, abs(l), abs(r))
+    }
+    if peak > 0.0005 { heardSomething = true }
+    let rate = pairs ? d.mSampleRate / 2 : d.mSampleRate
+    gate.sync { if rate != inRate || core == nil { format = "\(channels) ch, \(Int(d.mSampleRate)) Hz, \(bits) bit"; open(rate) }
+      if let core { scratch.withUnsafeBufferPointer { sc_sound_write(core, $0.baseAddress!, $0.baseAddress! + 1, 2, Int32(n)) } } }
+  }
+}
