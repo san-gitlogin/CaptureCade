@@ -65,6 +65,7 @@ def static():
     note("static", "the version is in the changelog", f"## {version}" in (ROOT / "CHANGELOG.md").read_text(), version)
     links = [f"{p.relative_to(ROOT)} -> {l}" for p, t in text.items() if p.suffix == ".md" for l in re.findall(r"\]\((?!https?:|#|mailto:)([^)#]+)", t) if not (p.parent / l).exists()]
     note("static", "links in the documents work", not links, ", ".join(links)[:300])
+    note("static", "a test longer than a minute never blocks the screen", "if seconds <= 60 { window.level = .floating" in text[ROOT / "Sources" / "Mac" / "App.swift"])
     calls = [p.name for p, t in text.items() if "Sources" in p.parts and re.search(r"URLSession|NWConnection|CFSocket|import Network\b", t)]
     note("static", "the app never talks to the network", not calls, ", ".join(calls))
     device = [p.name for p, t in text.items() if "Sources" in p.parts and "AudioObjectSetPropertyData" in t]

@@ -86,8 +86,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private func cardTest() {
     Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [self] _ in let s = model.sound.state, u = usage(); series.append([u.cpu, u.mem, s.core.delayMs + s.outputMs, Double(s.core.gaps), Double(model.history.suffix(10).map(\.frames).reduce(0, +))]) }
     if let s = value("--late-sound").flatMap(Double.init) { Capture.deafUntil = CACurrentMediaTime() + s }
-    model.measuring = true; model.sound.change { $0.silentOutput = true }; window.level = .floating; window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]; window.ignoresMouseEvents = true; window.orderFrontRegardless(); measureFrom()
-    DispatchQueue.main.asyncAfter(deadline: .now() + (value("--seconds").flatMap(Double.init) ?? 12)) { self.finish() }
+    model.measuring = true; model.sound.change { $0.silentOutput = true }; let seconds = value("--seconds").flatMap(Double.init) ?? 12
+    // Short tests float above everything and ignore the mouse. A long one is an ordinary window that can be moved, covered and closed.
+    if seconds <= 60 { window.level = .floating; window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]; window.ignoresMouseEvents = true; window.orderFrontRegardless() } else { window.title = "Silicon Capture: long test, close it any time"; window.titleVisibility = .visible; window.orderBack(nil) }
+    measureFrom(); DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { self.finish() }
   }
   /// Every ten seconds: processor seconds so far, memory, sound delay, sound gaps, pictures in.
   private var series: [[Double]] = []
