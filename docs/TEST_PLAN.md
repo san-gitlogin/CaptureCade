@@ -18,7 +18,7 @@ order and checks after each that everything on this page still holds.
 | 1.3 | Card plugged in later, or sound appears after the picture | the game appears alone, with sound | stories: `the sound device appears after the picture`; card |
 | 1.4 | First start on a Mac: camera and microphone questions, one after the other | asks once each, goes on by itself | logic: `permission`; face: every state has its own words |
 | 1.5 | Permission refused | says where to switch it on | face |
-| 1.6 | OBS or another app holds the card | says so, takes over alone when it is free | stories: `the other app lets go: the game appears alone`; card |
+| 1.6 | OBS, another app or a second copy of this one holds the card | says so, takes over alone when it is free; the first one plays on undisturbed | stories: `the other app lets go: the game appears alone`; card; hand 2026-12-25 (a second copy, over a real game) |
 | 1.7 | An unknown device, a webcam, an iPhone nearby | never opened as the game without asking | stories: `an unknown device is asked about` |
 | 1.8 | Settings from an older version, or damaged | what is good is kept | life: `a damaged camera in the settings costs only itself` |
 | 1.9 | Quit and opened again, in any state | exactly as it was left | life |

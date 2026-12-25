@@ -170,6 +170,7 @@ def eyes(s):
 
 
 def stories():
+    p = sh([BUILD / "dev" / APP, "--away", "--sim none"], timeout=10); note("stories", "a test without a simulated card refuses to start", p.returncode == 2, p.stdout.strip()[:80])
     left = [s for s in STORIES if UNSEEN and eyes(s)]
     if left: note("stories", f"{len(left)} scenarios that judge the picture on the glass", None, "need a window: run without --unseen")
     def one(s):

@@ -30,10 +30,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   func applicationDidFinishLaunching(_ n: Notification) {
     do { player = Player(engine: try Engine(shaders: String(contentsOf: Bundle.main.resourceURL!.appendingPathComponent("Shaders.metal"), encoding: .utf8))) }
     catch { let a = NSAlert(); a.messageText = "This Mac cannot show the picture"; a.informativeText = error.localizedDescription; a.runModal(); NSApp.terminate(nil); return }
+    if value("--sim") == nil, let t = ["--away", "--demo", "--unseen", "--cameras", "--viewers", "--close"].first(where: args.contains) { print("\(t) needs --sim: a test never becomes a second real app over someone's game"); exit(2) }
+    Pane.away = args.contains("--away"); SimCard.demo = value("--demo")
     if let story = value("--sim") { Log.on = false; sim = SimCard(device: player.engine.device, story: story, game: Double(value("--game") ?? "30")!) }
     let store: UserDefaults? = sim == nil ? .standard : nil
     model = Model(player: player, source: sim ?? Capture(), store: store)
-    window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 630), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+    window = Pane(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 630), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
     window.title = "CaptureCade"; window.titleVisibility = .hidden; window.titlebarAppearsTransparent = true; window.backgroundColor = .black; window.minSize = NSSize(width: 640, height: 360); window.isReleasedWhenClosed = false; window.delegate = self
     window.collectionBehavior = .fullScreenPrimary; window.appearance = NSAppearance(named: .darkAqua)
     view = GameView(player); window.contentView = view; view.moved = { [weak self] in self?.wake(); if let self, self.stage.window === self.window { self.stage.hover(self.window.mouseLocationOutsideOfEventStream) } }; view.doubleClick = { [weak self] in self?.window.toggleFullScreen(nil) }
@@ -42,10 +44,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     cameras.game = { [weak self] in self?.model.card?.id }; cameras.ratio = { [weak self] in let r = self?.player.signal.ratio ?? 0; return r > 0.2 ? r : 16.0 / 9 }; cameras.reserve = { [weak self] in self?.model.reserved = $0 }; model.onLook = { [weak self] in DispatchQueue.main.async { self?.cameras.refresh() } }
     adjust = AdjustPanel(cameras); cameras.adjust = { [weak self] in self?.adjust.open($0) }; adjust.place = { [weak self] id in guard let self, let f = self.stage.place(id) else { return self?.window.frame }; return self.stage.window?.convertToScreen(self.stage.convert(f, to: nil)) }
     host.solid = { [weak self] in self?.model.phase != .playing }; host.sizingOptions = []; host.frame = view.bounds; host.autoresizingMask = [.width, .height]; view.addSubview(host)
-    director = Director(cameras, home: view, front: host, remember: sim == nil, room: { [weak self] in self?.player.area = $0 }, copy: { [weak self] in self?.player.copy = $0 }, open: { [weak self] v in guard let self, self.sim == nil || self.args.contains("--stream-shown") else { return }; v.order(.below, relativeTo: self.window.windowNumber) })
+    director = Director(cameras, home: view, front: host, remember: sim == nil, room: { [weak self] in self?.player.area = $0 }, copy: { [weak self] in self?.player.copy = $0 }, open: { [weak self] v in guard let self, self.sim == nil || self.args.contains("--stream-shown") || Pane.away else { return }; v.order(.below, relativeTo: self.window.windowNumber) })
     player.onSize = { [weak self] w, h in DispatchQueue.main.async { self?.window.contentAspectRatio = NSSize(width: w, height: h); self?.stage.refresh() } }
     model.$phase.receive(on: RunLoop.main).sink { [weak self] _ in self?.tidy() }.store(in: &bag); model.$hint.receive(on: RunLoop.main).sink { [weak self] _ in self?.tidy() }.store(in: &bag); model.$showDetails.receive(on: RunLoop.main).sink { [weak self] _ in self?.tidy() }.store(in: &bag)
-    buildMenu(); window.center(); player.attach(view.displayLink(target: player!, selector: #selector(Player.tick(_:)))); screen()
+    buildMenu(); window.center(); player.attach(Pane.away ? NSScreen.main!.displayLink(target: player!, selector: #selector(Player.tick(_:))) : view.displayLink(target: player!, selector: #selector(Player.tick(_:)))); screen()
     NotificationCenter.default.addObserver(forName: NSWindow.didChangeScreenNotification, object: window, queue: .main) { [weak self] _ in self?.screen() }
     if (sim == nil && !args.contains("--card-test")) || args.contains("--menubar") { menuBar = MenuBar(model: model, cameras: cameras, deeds: Deeds(show: { [weak self] in self?.comeForward() }, full: { [weak self] in self?.comeForward(); self?.window.toggleFullScreen(nil) }, settings: { [weak self] in self?.privacy() }, log: { [weak self] in self?.showLog() }, quit: { NSApp.terminate(nil) }), screenRate: { [weak self] in self?.shell.rate ?? 60 }) }
     if args.contains("--card-test") { cardTest() } else if sim == nil { window.setFrameAutosaveName("game"); window.makeKeyAndOrderFront(nil); NSApp.activate(); if store!.bool(forKey: "full") { window.toggleFullScreen(nil) } } else { test() }
@@ -60,6 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         seen = false; began = CACurrentMediaTime(); self.cameras.snap(order[k]); want = self.player.area; Log.write(String(format: "SNAP %@: %.1f ms of the main thread", order[k].rawValue, (CACurrentMediaTime() - began) * 1e3)); k += 1 } }
     if args.contains("--chatty") { Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in self?.reportCameras() } }
     model.chatty = args.contains("--chatty"); if let b = value("--camera-beat").flatMap(Double.init) { Timer.scheduledTimer(withTimeInterval: b, repeats: true) { [weak self] _ in self?.cameras.shown.toggle(); Log.write("test: cameras \(self?.cameras.shown == true ? "on" : "off")") } }; if let n = pretend { for i in 0..<n { cameras.add(Card(id: "pretend \(i)", name: "Demo Camera \(i + 1)")) } }
+    if let l = value("--looks")?.data(using: .utf8), let c = try? JSONDecoder().decode([CameraLook].self, from: l) { c.forEach { cameras.set($0) } }
   }
   private var menuBar: MenuBar?, cameras: Cameras!, director: Director!, adjust: AdjustPanel!; private var stage: Stage { director.stage }
   private var pretend: Int? { value("--cameras").flatMap(Int.init) }
@@ -85,7 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     DispatchQueue.main.asyncAfter(deadline: .now() + (empty ? 0.3 : 0)) { [self] in host.isHidden = model.phase == .playing && !shell.controls && model.hint == nil && !model.showDetails
       for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { window.standardWindowButton(b)?.alphaValue = model.phase != .playing || shell.controls ? 1 : 0 } }
   }
-  func windowDidChangeOcclusionState(_ n: Notification) { player.settings.visible = window.occlusionState.contains(.visible) }
+  func windowDidChangeOcclusionState(_ n: Notification) { if Pane.away { return }; player.settings.visible = window.occlusionState.contains(.visible) }
   func windowDidFailToEnterFullScreen(_ w: NSWindow) { Log.write("macOS refused full screen: size \(w.frame), aspect \(w.contentAspectRatio), style \(w.styleMask.rawValue), screen \(w.screen?.frame ?? .zero)") }
   func windowDidEnterFullScreen(_ n: Notification) { if sim == nil { UserDefaults.standard.set(true, forKey: "full") } }
   func windowDidExitFullScreen(_ n: Notification) { if sim == nil, !quitting { UserDefaults.standard.set(false, forKey: "full") } }
@@ -164,7 +167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if let f = value("--fill").flatMap(Int.init) { model.fill = .init(rawValue: f)! }; if args.contains("--metalfx") { model.metalFX = true }; if args.contains("--quick") { model.lowDelay = true }; if args.contains("--details") { model.showDetails = true }
     if args.contains("--full") { window.level = .normal; window.collectionBehavior = .fullScreenPrimary; NSApp.setActivationPolicy(.regular); NSApp.activate(); window.makeKeyAndOrderFront(nil); DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.window.toggleFullScreen(nil) } }
     if let b = value("--buffers").flatMap(Int.init) { player.layer.maximumDrawableCount = b }
-    if args.contains("--unseen") { player.settings.visible = true; Stage.open = { _ in } } else { window.orderFrontRegardless() } // everything but the glass, while someone else uses the screen
+    if Pane.away { window.level = NSWindow.Level(Int(CGWindowLevelForKey(.desktopWindow)) - 1); window.setFrameOrigin(NSPoint(x: -6000, y: -6000)); player.settings.visible = true; window.orderBack(nil) } else if args.contains("--unseen") { player.settings.visible = true; Stage.open = { _ in } } else { window.orderFrontRegardless() } // everything but the glass, while someone else uses the screen
     if let s = value("--close").flatMap(Double.init) { DispatchQueue.main.asyncAfter(deadline: .now() + s) { self.window.close() } }
     if args.contains("--controls") { Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.wake() } }
     if let seed = value("--chaos").flatMap(UInt64.init) { chaos(seed) }

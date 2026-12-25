@@ -73,6 +73,7 @@ final class PretendFeed: Feed {
     for l in 0..<360 { let p = (c + l * crow).assumingMemoryBound(to: UInt8.self); for x in 0..<640 { p[2 * x] = u; p[2 * x + 1] = v } }
     return b }
   func start() { tell(.starting); q.async { [self] in
+    if frames.isEmpty, let s = SimCard.still("camera\(hue).png", kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange) { CVBufferSetAttachment(s, kCVImageBufferCGColorSpaceKey, CGColorSpace(name: CGColorSpace.sRGB)!, .shouldPropagate); frames = Array(repeating: s, count: 15) }
     if frames.isEmpty { for k in 0..<15 { frames.append(PretendFeed.draw(k, hue)) } }
     let t = DispatchSource.makeTimerSource(queue: q); var k = 0; t.schedule(deadline: .now(), repeating: 1.0 / 30, leeway: .milliseconds(2))
     t.setEventHandler { [self] in shower.show(frames[k % 15]); k += 1; lock.withLock { count_ = k } }

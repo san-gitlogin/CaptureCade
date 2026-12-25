@@ -21,7 +21,8 @@ def font(s, bold=True):
         except OSError: pass
     return ImageFont.load_default(s)
 def glow(im, draw, blur, times=1):
-    l = Image.new("RGBA", im.size, (0, 0, 0, 0)); draw(ImageDraw.Draw(l)); g = l.filter(ImageFilter.GaussianBlur(blur))
+    l = Image.new("RGBA", im.size, (0, 0, 0, 0)); draw(ImageDraw.Draw(l)); c = max(l.getcolors(1 << 24), key=lambda q: q[0] * (q[1][3] > 250))[1]
+    g = Image.new("RGBA", im.size, c[:3] + (0,)); g.putalpha(l.getchannel("A").filter(ImageFilter.GaussianBlur(blur))) # light in one colour: blurring black in with it would leave a dark ring
     for _ in range(times): im.alpha_composite(g)
     im.alpha_composite(l)
 def game():
@@ -46,8 +47,12 @@ def game():
     for side in (-1, 1):
         for k in range(7):
             t = .02 + (k / 6.4) ** 2.2 * .55; x = van + side * (70 + 1250 * t) * K; y = f(t); h = (40 + 760 * t) * K; w = (3 + 16 * t) * K
-            d.line((x, y, x + side * w * .6, y - h), fill=(30, 14, 44), width=max(2, int(w)))
-            for a in range(9): g = math.radians(a * 40 + 10 * side); r = h * .42; ex, ey = x + side * w * .6 + math.cos(g) * r, y - h + math.sin(g) * r * .55 + abs(math.cos(g)) * r * .28; d.line((x + side * w * .6, y - h, (x + ex) / 2 + side * w, y - h - r * .12, ex, ey), fill=(24, 12, 38), width=max(2, int(w * .8)), joint="curve")
+            tx, ty = x + side * w * 1.4, y - h; d.polygon([(x - w * .7, y), (x + w * .7, y), (tx + w * .32, ty), (tx - w * .32, ty)], fill=(26, 12, 40))
+            for a in range(11): # a frond rises, bends over and hangs, with leaflets along its underside
+                ang = math.radians(-178 + a * 17.6 + 5 * math.sin(k * 3 + a)); L = h * (.40 + .06 * math.sin(a * 2.3 + k)); pts = []
+                for q in range(15): u = q / 14; pts.append((tx + math.cos(ang) * L * u, ty + math.sin(ang) * L * u * .62 + L * .72 * u * u))
+                d.line(pts, fill=(26, 12, 40), width=max(1, int(w * .22)), joint="curve")
+                for q in range(1, 15): (ax, ay), u = pts[q], q / 14; n = L * .30 * math.sin(math.pi * min(1, u * .9 + .08)); s_ = 1 if math.cos(ang) >= 0 else -1; b = L * .035; d.polygon([(ax - b, ay), (ax + b, ay), (ax + s_ * n * .42, ay + n)], fill=(26, 12, 40))
     # the car, from behind
     x, y, s = W * .5 + 40 * K, H * .80, 1.18 * K
     sh = Image.new("RGBA", im.size, (0, 0, 0, 0)); ImageDraw.Draw(sh).ellipse((x - 235 * s, y + 70 * s, x + 235 * s, y + 125 * s), fill=(0, 0, 0, 190)); im.alpha_composite(sh.filter(ImageFilter.GaussianBlur(16 * K))); d = ImageDraw.Draw(im)

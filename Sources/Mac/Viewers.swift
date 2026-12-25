@@ -2,9 +2,13 @@ import AppKit
 import AVFoundation
 import Combine
 
+/// A window that tests and the README's photographs can keep outside every screen, where nobody sees it.
+class Pane: NSWindow { static var away = false
+  override func constrainFrameRect(_ f: NSRect, to s: NSScreen?) -> NSRect { Pane.away ? f : super.constrainFrameRect(f, to: s) } }
+
 /// What the viewers see, in a window of its own: the game with the cameras. The player's own window stays clean, and this one
 /// may lie behind it. The game's pictures come straight from the card and are drawn by the system: nothing here can hold up the game.
-final class Viewers: NSWindow, NSWindowDelegate {
+final class Viewers: Pane, NSWindowDelegate {
   static let name = "CaptureCade Stream"
   private let game = Shower(), stage: Stage, closed: () -> Void, sized: (Int, Int) -> Void; private(set) var area = CGRect(x: 0, y: 0, width: 1, height: 1); private var leaving = false
   private final class Ground: NSView { var moved: (NSPoint) -> Void = { _ in }, laid: () -> Void = {}
@@ -26,7 +30,7 @@ final class Viewers: NSWindow, NSWindowDelegate {
     stage.area = { [weak self] in self?.give($0) }
     stage.frame = g.bounds; stage.autoresizingMask = [.width, .height]; g.addSubview(stage); g.moved = { [weak self] in self?.stage.hover($0); self?.lights(true) }; g.laid = { [weak self] in self?.settle() }; center(); if remember { setFrameAutosaveName("stream") }
     let least = Viewers.least(scale: backingScaleFactor); contentMinSize = least; if g.bounds.width < least.width { let f = frame; setFrame(NSRect(x: f.minX, y: f.maxY - least.height, width: least.width, height: least.height), display: false) } // an older version let it be smaller
-    if !NSScreen.screens.isEmpty, !NSScreen.screens.contains(where: { $0.visibleFrame.insetBy(dx: 40, dy: 40).intersects(frame) }) { center() } // the display it was on is gone
+    if Pane.away { level = NSWindow.Level(Int(CGWindowLevelForKey(.desktopWindow)) - 1); setFrameOrigin(NSPoint(x: -9000, y: -9000)) } else if !NSScreen.screens.isEmpty, !NSScreen.screens.contains(where: { $0.visibleFrame.insetBy(dx: 40, dy: 40).intersects(frame) }) { center() } // the display it was on is gone
     settle(); lights(false)
   }
   /// Any thread: one captured picture.

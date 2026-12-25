@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.4
+
+- Ready to be given to others: a disk image, first-start steps, a new README with photographs of the real app and a made-up game.
+- Test options without a simulated card are refused, so that a test can never open over someone's game as a second real app.
+
 ## 0.9.3
 
 - The stream's colours, now also with a real card: its pictures carry a colour profile that won over the label 0.9.2 gave them.
