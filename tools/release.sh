@@ -18,6 +18,6 @@ C=$(mktemp -d); codesign -d --extract-certificates=$C/c $D/CaptureCade.app 2>/de
 [[ $(/usr/bin/openssl ec -in $KEY -pubout 2>/dev/null) == $(want "['release']['public_pem']") ]] || { echo "the release key is not the published one"; exit 1; }
 mkdir -p $O; T=$(mktemp -d); ditto $D/CaptureCade.app $T/CaptureCade.app; ln -s /Applications $T/Applications; cp docs/FIRST_START.txt "$T/Read me first.txt"
 rm -f $O/$N; hdiutil create -quiet -volname "CaptureCade $V" -srcfolder $T -format ULFO -fs HFS+ $O/$N; rm -rf $T
-cd $O; rm -f *.sha256 SHA256SUMS*; shasum -a 256 $N | tee SHA256SUMS; /usr/bin/openssl dgst -sha256 -sign $KEY -out SHA256SUMS.sig SHA256SUMS
-want() { python3 -c "import json;print(json.load(open('${0:a:h:h}/tools/release_keys.json'))$1,end='')"; }; want "['release']['public_pem']" > release.pub.pem
+R=$PWD; cd $O; rm -f *.sha256(N) SHA256SUMS*(N); shasum -a 256 $N | tee SHA256SUMS; /usr/bin/openssl dgst -sha256 -sign $KEY -out SHA256SUMS.sig SHA256SUMS
+want() { python3 -c "import json;print(json.load(open('$R/tools/release_keys.json'))$1,end='')"; }; want "['release']['public_pem']" > release.pub.pem
 /usr/bin/openssl dgst -sha256 -verify release.pub.pem -signature SHA256SUMS.sig SHA256SUMS; ls -lh | awk '{print $5,$9}'
