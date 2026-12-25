@@ -17,6 +17,8 @@ Version 0.9.6, 2026-12-25. Local git only; nothing is published.
 - [x] The owner's own MacBook camera, 2026-12-25: 60 shown, 0 % uneven while it runs.
 - [x] The MacBook camera and two iPhones at once over the real game: 30 pictures a second each, helper at 5 % of a core, no gap in the game when they start. **Read wrongly at first:** one of the two iPhones only ever sent black pictures. A Mac takes one iPhone at a time (D-29).
 - [x] A real iPhone went away while running (17:46 that day): switched off, nothing jumped in, nothing started again.
+- [x] 25 minutes of a simulated game with two cameras and the stream window: memory 271 to 273 MB, 0 dropped, no sound gap.
+- [ ] Imitated slow chips, 2026-12-25 evening: 60 shown and 0 dropped every time, but not always even. Four times slower (about an M1): 2.8, 9.5, 4.8 % uneven, limit 5. Thirteen times slower: 23 to 45 %. Other work was running on the Mac; repeat on a quiet one, then look for the cause.
 - [ ] Pause and Resume tapped on a real iPhone, and changing over between the two.
 - [x] Only for viewers, with the real game and demo cameras: a live window capture (ScreenCaptureKit, as streaming apps use) gets 58 pictures a second from the stream window, covered by the game or with the game in full screen; the game keeps 60.
 - [ ] OBS itself on that window, two displays, and everything else called open in [the test plan](TEST_PLAN.md).
