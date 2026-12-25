@@ -53,7 +53,17 @@ func play(signal: Double, game: Double, screen: Double, rate: Double, seconds: D
   res.skips = p.skipped; let usual = positions.sorted()[positions.count / 2]; res.worst = positions.max()! * 1000
   res.evenness = Double(positions.filter { abs($0 - usual) < 0.0005 }.count) / Double(positions.count); res.delay = delays.reduce(0, +) / Double(delays.count) * 1000; return res
 }
+/// A 60 fps game that now and then holds one picture twice, filled to 120. How far may the motion jump from one refresh to the next?
+func hitches() {
+  var p = Pacer<Int>(), arrival = 1.0, moments: [Double] = [0], shown: [(Double, Double)] = []; p.refresh = 1.0 / 120
+  for k in 0..<600 { for _ in 0..<(k % 37 == 20 ? 2 : 1) { arrival += 1.0 / 60; p.heard(arrival) }
+    let g = p.gap(arrival), s = p.span(g), n = p.pictures(for: s, upTo: 120); moments.append(arrival); p.add(k + 1, at: arrival, gap: s, count: n)
+    while let d = p.nextDue, d < arrival + (k % 37 == 19 ? 2 : 1) / 60 - 0.0005 { if let s = p.due(d) { shown.append((d, moments[s.content - 1] + (moments[s.content] - moments[s.content - 1]) * s.t)) } } }
+  let use = shown.dropFirst(20), jump = zip(use.dropFirst(), use).map { $0.1 - $1.1 }.max()! * 1000, back = zip(use.dropFirst(), use).map { $0.1 - $1.1 }.min()!
+  check(jump < 18 && back > -0.0001, String(format: "a game that skips a picture: motion jumps at most %.1f ms in one refresh", jump))
+}
 func pacing() {
+  hitches()
   print("Pacing, one minute each, with USB timing jitter")
   func t(_ name: String, _ r: Result, fps: Double, even: Double, delay: Double, skips: Int = 6) {
     let got = Double(r.shown) / 58

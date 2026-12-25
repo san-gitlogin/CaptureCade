@@ -143,7 +143,7 @@ final class Model: ObservableObject {
     if showDetails || note {
       let s = snd.core, out = snd.outputMs
       details = String(format: "%d in · %d new · %d shown · %d filled in · %d dropped\npicture %.0f ms · sound %.0f ms · %@\ngraphics %.0f%% · %@ %@", r.frames, r.new, r.shown.count, r.made, r.dropped, d, s.delayMs + out, snd.format.isEmpty ? "no sound" : snd.format, r.gpu * 100, sig.code, player.level == .full ? "full quality" : "\(player.level)")
-      if note { Log.write(details.replacingOccurrences(of: "\n", with: " · ") + " · gaps \(s.gaps) · jumps \(s.skips) · sound swing \(ear.swing), moving in \(ear.moving) of \(ear.pieces) pieces · brightest \(sig.brightest) · range \(sig.fullRange ? "full" : "tv")") }
+      if note { Log.write(details.replacingOccurrences(of: "\n", with: " · ") + " · uneven \(Int((r.uneven * 100).rounded()))% · gaps \(s.gaps) · jumps \(s.skips) · sound swing \(ear.swing), moving in \(ear.moving) of \(ear.pieces) pieces · brightest \(sig.brightest) · range \(sig.fullRange ? "full" : "tv")") }
     }
   }
   private var asking: Access.Step?, stillness = 0, logged = 0, quiet = 0

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.4
+
+- Smooth motion at 120 is even: every picture stays for exactly one refresh. Up to a third of them came early or late before, which the count of 120 a second hid.
+- When a game skips a picture, the motion no longer jumps.
+- A chip that cannot keep up 120 gets a clean 60 instead of something in between.
+- The log shows how many pictures were uneven.
+
 ## 0.4.3
 
 - The buttons work. Full screen, mute, smooth motion, options and the close button of a message let every click fall through to the game.

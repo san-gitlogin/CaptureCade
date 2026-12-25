@@ -159,3 +159,17 @@ Another app holding the card arrives as AVFoundation error -11817, thrown or as 
 - `the other app lets go: the game appears alone`
 - `console loses power mid-game: explains`
 - `disconnected while playing`
+
+## D-18 · 2026-12-25 · At 120 evenness comes before the last milliseconds
+
+"I see at some point 120fps shows lags." The count said 120, the spacing did not: made pictures need 3 to 5 ms of graphics
+work and real ones 1, and each went out as soon as it was ready. **Measured** (simulated 60 fps game, M3 Pro), uneven share and reported delay:
+sent when ready 5 to 25 %, 11 ms; quick ones started later 6 to 34 %, 16 ms; handed over by the processor 6 %, 19 ms;
+three buffers instead of two 50 %, 61 ms; `CAMetalDisplayLink` 0 %, 53 ms; a show time that has already passed **0 %, 29 ms**. Chosen.
+The first number flatters: it reports pictures between two refreshes, so the way to the glass is missing from it. The same
+is true of the quickest way at 60 and of our side of the race against Apple's layer. At 60 the quickest way stays: there
+the owner can choose the least delay.
+
+- `120 pictures a second`
+- `120 on a slow graphics chip`
+- `a game that skips a picture`

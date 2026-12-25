@@ -26,6 +26,8 @@ final class Player: NSObject {
   struct Signal { var width = 0, height = 0, ratio = 16.0 / 9, code = "", brightest = 0, fullRange = false }
   struct Report { // counted since the last `take()`
     var frames = 0, new = 0, repeats = 0, made = 0, drawn = 0, dropped = 0, shown: [Double] = [], delay: [Double] = [], waited: [Double] = [], gpu = 0.0, late = 0, arrivals: [Double] = []
+    /// Share of pictures that were on the screen clearly longer or shorter than the usual one. The count per second hides this.
+    var uneven: Double { let t = shown.sorted(), g = zip(t.dropFirst(), t).map { $0 - $1 }; guard g.count > 10 else { return 0 }; let m = g.sorted()[g.count / 2]; return Double(g.filter { abs($0 - m) > 0.002 }.count) / Double(g.count) }
   }
   private let lock = NSLock()
   private var _settings = Settings(), _signal = Signal(), report = Report(), pacer = Pacer<Engine.Motion>(), governor = Governor(), last: (Engine.Motion, Double)?, fit: (Int, Int)?
@@ -103,14 +105,14 @@ final class Player: NSObject {
     if size != (w, h) { size = (w, h); DispatchQueue.main.async { self.onSize?(w, h) } }
     lastNew = now; guard set.visible else { engine.forget(); return }
     guard room.wait(timeout: .now()) == .success else { note { $0.dropped += 1 }; engine.forget(); return }
-    let n = level == .plain ? 1 : lock.withLock { pacer.pictures(for: gap, upTo: set.rate) }
+    let (n, span) = lock.withLock { let s = pacer.span(gap); return (level == .plain ? 1 : pacer.pictures(for: s, upTo: Player.rate(set, level)), s) }
     // Keep the motion search warm while filling is likely, so the first pair after a repeat is ready.
     let motion = set.rate > 0 && level < .plain && (n > 1 || warm)
     guard let work = engine.queue.makeCommandBuffer(), let m = engine.take(b, into: work, fit: wanted, motion: motion, search: level == .full ? 960 : 640, colours: set.colours) else { room.signal(); note { $0.dropped += 1 }; return }
     if set.burden > 0 { engine.burn(set.burden, m, in: work) }
     work.addCompletedHandler { [weak self] c in guard let self else { return }; self.room.signal(); self.note { $0.gpu += c.gpuEndTime - c.gpuStartTime } }
     work.commit()
-    lock.withLock { report.new += 1; pacer.add(m, at: now, gap: gap, count: m.flow == nil ? 1 : n) }
+    lock.withLock { report.new += 1; pacer.add(m, at: now, gap: span, count: m.flow == nil ? 1 : n) }
     bell.signal()
   }
 
@@ -126,6 +128,8 @@ final class Player: NSObject {
   #endif
   func detach() { clock?.invalidate(); clock = nil; lock.withLock { over = true }; bell.signal() }
   private var over = false // under `lock`
+  /// A chip that cannot keep 120 up gets a clean 60: far better than something between the two.
+  private static func rate(_ s: Settings, _ l: Governor.Level) -> Double { l >= .lightScaling ? min(60, s.rate) : s.rate }
 
   private func promptLoop() {
     while true {
@@ -158,11 +162,11 @@ final class Player: NSObject {
   }
   private func draw(_ now: Double, deadline: Double, _ choose: (inout Pacer<Engine.Motion>) -> Pacer<Engine.Motion>.Step?) { stage.lock(); defer { stage.unlock() }
     let size = layer.drawableSize
-    let (step, set, ratio, best): (Pacer<Engine.Motion>.Step?, Settings, Double, Bool) = lock.withLock {
+    let (step, set, ratio, best, level): (Pacer<Engine.Motion>.Step?, Settings, Double, Bool, Governor.Level) = lock.withLock {
       let ratio = _signal.ratio
       // Follow the window size once it has stopped changing; every change restarts the motion history.
       let s = min(size.width / ratio, size.height), want = (Int(s * ratio), Int(s)); if fitWanted?.0 != want.0 { fitWanted = want; fitSince = now } else if now - fitSince > 0.3 { fit = want }
-      return (choose(&pacer), _settings, ratio, _settings.metalFX && governor.level < .lightScaling)
+      return (choose(&pacer), _settings, ratio, _settings.metalFX && governor.level < .lightScaling, governor.level)
     }
     guard let step, size.width >= 16, size.height >= 16 else { return }
     use(step.content.dynamic)
@@ -176,7 +180,11 @@ final class Player: NSObject {
     let began = now
     cb.addCompletedHandler { [weak self] c in guard let self else { return }; let g = c.gpuEndTime - c.gpuStartTime, missed = c.gpuEndTime > deadline
       self.lock.withLock { self.drawTime += (min(0.012, c.gpuEndTime - began) - self.drawTime) * 0.05; self.report.gpu += g; if missed { self.report.late += 1 }; self.governor.finished(at: c.gpuEndTime, gpu: g, missed: missed) } }
-    cb.present(d); cb.commit()
+    // A made picture takes 3 to 5 ms of graphics work, a real one 1. Shown the moment each is ready, every refresh of a 120 Hz
+    // screen filled, they alternate long, short, long. Any show time at all, even one that has passed, makes macOS place
+    // them on whole refreshes instead: perfectly even. At 60 there is room to spare, and the quickest way stays.
+    if set.prompt, Player.rate(set, level) > 60 { cb.present(d, atTime: max(0.001, step.due - 0.0125)) } else { cb.present(d) }
+    cb.commit()
   }
   /// HDR signals go to the screen as HDR; the system fits them to what the display can do.
   private func use(_ d: Engine.Dynamic) {

@@ -119,6 +119,10 @@
     "dropped": [
      "<",
      2
+    ],
+    "uneven": [
+     "<",
+     1
     ]
    }
   },
@@ -136,6 +140,20 @@
     ],
     "level": [
      ">",
+     1
+    ]
+   }
+  },
+  "120 on a slow graphics chip: settles on a clean 60": {
+   "args": "--sim ps5 --game 60 --fill 2 --burden 14",
+   "seconds": 16,
+   "budget": {
+    "shown": [
+     ">",
+     57
+    ],
+    "dropped": [
+     "<",
      1
     ]
    }

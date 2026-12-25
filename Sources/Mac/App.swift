@@ -170,7 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     r["phase"] = phase; r["sawBusy"] = sawBusy; r["full"] = window.styleMask.contains(.fullScreen); r["pressed"] = pressed.joined(separator: ", "); r["hint"] = model.hint.map { "\($0)" } ?? ""; r["card"] = model.card?.name ?? ""; r["mode"] = model.mode?.label ?? ""
     r["layout"] = sig.code; r["width"] = sig.width; r["height"] = sig.height; r["brightest"] = sig.brightest; r["seconds"] = use.count
     r["events"] = events; r["in"] = sum(\.frames) / n; r["new"] = sum(\.new) / n; r["drawn"] = sum(\.drawn) / n; r["shown"] = Double(shown.count) / n
-    r["filled"] = sum(\.made) / n; r["dropped"] = sum(\.dropped); r["late"] = sum(\.late); r["gap50"] = at(gaps, 0.5); r["gap99"] = at(gaps, 0.99)
+    r["filled"] = sum(\.made) / n; r["dropped"] = sum(\.dropped); r["late"] = sum(\.late); let usual = at(gaps, 0.5); r["uneven"] = 100 * Double(gaps.filter { abs($0 - usual) > 2 }.count) / Double(max(1, gaps.count)); r["gap50"] = usual; r["gap99"] = at(gaps, 0.99)
     r["gapMax"] = gaps.last ?? 0; r["delay50"] = at(d, 0.5); r["delay95"] = at(d, 0.95); r["wait50"] = at(w, 0.5); r["wait95"] = at(w, 0.95)
     r["arrival50"] = at(between, 0.5); r["arrival99"] = at(between, 0.99); r["arrivalMax"] = between.last ?? 0
     r["soundDelay"] = snd.core.delayMs + snd.outputMs; r["soundGaps"] = Int(snd.core.gaps); r["sound"] = snd.format; r["heard"] = snd.heard
