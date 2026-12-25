@@ -15,9 +15,9 @@ final class GameView: NSView {
   override func mouseEntered(with e: NSEvent) { moved?() }
   override func mouseDown(with e: NSEvent) { if e.clickCount == 2 { doubleClick?() } else { window?.performDrag(with: e) } }
 }
-/// Lets clicks that hit no button reach the game view below.
+/// Lets clicks beside the controls reach the game view below.
 final class ClearHost<V: View>: NSHostingView<V> { var solid: () -> Bool = { false }
-  override func hitTest(_ p: NSPoint) -> NSView? { let h = super.hitTest(p); return h === self && !solid() ? nil : h } }
+  override func hitTest(_ p: NSPoint) -> NSView? { let h = super.hitTest(p); return h === self && !solid() && !Touch.wants(convert(p, from: superview)) ? nil : h } }
 
 final class Shell: ObservableObject { @Published var controls = false; @Published var rate = 60 }
 struct Root: View { @ObservedObject var shell: Shell; let model: Model, full: () -> Void, settings: () -> Void
@@ -37,7 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     window.title = "CaptureCade"; window.titleVisibility = .hidden; window.titlebarAppearsTransparent = true; window.backgroundColor = .black; window.minSize = NSSize(width: 640, height: 360); window.isReleasedWhenClosed = false; window.delegate = self
     window.collectionBehavior = .fullScreenPrimary; window.appearance = NSAppearance(named: .darkAqua)
     view = GameView(player); window.contentView = view; view.moved = { [weak self] in self?.wake() }; view.doubleClick = { [weak self] in self?.window.toggleFullScreen(nil) }
-    host = ClearHost(rootView: Root(shell: shell, model: model, full: { [weak self] in self?.window.toggleFullScreen(nil) }, settings: { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera")!) }))
+    host = ClearHost(rootView: Root(shell: shell, model: model, full: { [weak self] in guard let self else { return }; if let f = self.fullPressed { f() } else { self.window.toggleFullScreen(nil) } }, settings: { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera")!) }))
     host.solid = { [weak self] in self?.model.phase != .playing }; host.sizingOptions = []; host.frame = view.bounds; host.autoresizingMask = [.width, .height]; view.addSubview(host)
     player.onSize = { [weak self] w, h in DispatchQueue.main.async { self?.window.contentAspectRatio = NSSize(width: w, height: h) } }
     model.$phase.receive(on: RunLoop.main).sink { [weak self] _ in self?.tidy() }.store(in: &bag); model.$hint.receive(on: RunLoop.main).sink { [weak self] _ in self?.tidy() }.store(in: &bag); model.$showDetails.receive(on: RunLoop.main).sink { [weak self] _ in self?.tidy() }.store(in: &bag)
@@ -61,9 +61,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { window.standardWindowButton(b)?.alphaValue = model.phase != .playing || shell.controls ? 1 : 0 } }
   }
   func windowDidChangeOcclusionState(_ n: Notification) { player.settings.visible = window.occlusionState.contains(.visible) }
+  func windowDidFailToEnterFullScreen(_ w: NSWindow) { Log.write("macOS refused full screen: size \(w.frame), aspect \(w.contentAspectRatio), style \(w.styleMask.rawValue), screen \(w.screen?.frame ?? .zero)") }
   func windowDidEnterFullScreen(_ n: Notification) { if sim == nil { UserDefaults.standard.set(true, forKey: "full") } }
   func windowDidExitFullScreen(_ n: Notification) { if sim == nil, !quitting { UserDefaults.standard.set(false, forKey: "full") } }
-  private var quitting = false
+  private var quitting = false, sawBusy = false, fullPressed: (() -> Void)?, pressed: [String] = []
   func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { true }
   func applicationShouldTerminate(_ a: NSApplication) -> NSApplication.TerminateReply { quitting = true; model?.quit(); return .terminateNow }
 
@@ -77,7 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     app.addItem(withTitle: "About CaptureCade", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: ""); app.addItem(.separator()); app.addItem(withTitle: "Hide CaptureCade", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"); app.addItem(withTitle: "Quit CaptureCade", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     let f = v.addItem(withTitle: "Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f"); f.keyEquivalentModifierMask = []
     for (t, a, k) in [("Mute", #selector(mute), "m"), ("Show Details", #selector(details), "i")] { let i = v.addItem(withTitle: t, action: a, keyEquivalent: k); i.target = self; i.keyEquivalentModifierMask = [] }
-    v.addItem(.separator()); for (i, t) in ["Smooth Motion Off", "Smooth Motion 60", "Smooth Motion Highest"].enumerated() { let m = v.addItem(withTitle: t, action: #selector(fill(_:)), keyEquivalent: "\(i)"); m.tag = i; m.target = self }
+    v.addItem(.separator()); for (i, t) in ["Smooth Motion Off", "Smooth Motion 60", "Smooth Motion Highest"].enumerated() { let m = v.addItem(withTitle: t, action: #selector(fill(_:)), keyEquivalent: "\(i)"); m.tag = i; m.target = self; m.keyEquivalentModifierMask = [] }
     let l = h.addItem(withTitle: "Show Log in Finder", action: #selector(showLog), keyEquivalent: ""); l.target = self
     for m in [app, v, h] { let i = NSMenuItem(); i.submenu = m; bar.addItem(i) }; NSApp.mainMenu = bar
   }
@@ -86,6 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private func cardTest() {
     Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [self] _ in let s = model.sound.state, u = usage(); series.append([u.cpu, u.mem, s.core.delayMs + s.outputMs, Double(s.core.gaps), Double(model.history.suffix(10).map(\.frames).reduce(0, +))]) }
     if let s = value("--late-sound").flatMap(Double.init) { Capture.deafUntil = CACurrentMediaTime() + s }
+    model.$phase.sink { [weak self] p in if p == .busy { self?.sawBusy = true } }.store(in: &bag)
     model.measuring = true; model.sound.change { $0.silentOutput = true }; let seconds = value("--seconds").flatMap(Double.init) ?? 12
     // Short tests float above everything and ignore the mouse. A long one is an ordinary window that can be moved, covered and closed.
     if seconds <= 60 { window.level = .floating; window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]; window.ignoresMouseEvents = true; window.orderFrontRegardless() } else { window.title = "CaptureCade: long test, close it any time"; window.titleVisibility = .visible; window.orderBack(nil) }
@@ -100,6 +102,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   private var events = 0, cpu0 = 0.0, memEarly = 0.0
   private func measureFrom() { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { var i = task_vm_info_data_t(), c = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / 4); _ = withUnsafeMutablePointer(to: &i) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(c)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &c) } }; self.memEarly = Double(i.phys_footprint) / 1048576 } }
 
+  private func pressEverything() {
+    fullPressed = { [self] in pressed.append("full") }
+    NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { [self] n in pressed.append("options"); (n.object as? NSMenu)?.cancelTracking() }
+    func click(_ name: String) {
+      guard let a = Touch.areas[name] else { pressed.append("no \(name)"); return }; let p = host.convert(NSPoint(x: a.midX, y: a.midY), to: nil)
+      for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { let e = NSEvent.mouseEvent(with: t, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: t == .leftMouseDown ? 1 : 0)!; if t == .leftMouseDown, name == "Options" { NSApp.postEvent(NSEvent.mouseEvent(with: .leftMouseUp, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 0)!, atStart: false) }; if t == .leftMouseDown || name != "Options" { NSApp.sendEvent(e) } } }
+    func key(_ c: String) { _ = NSApp.mainMenu!.performKeyEquivalent(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: ["m": 46, "i": 34, "0": 29, "1": 18, "2": 19][c] ?? 0)!) }
+    let steps: [(String, () -> Void, () -> Bool)] = [
+      ("full", { click("Full screen") }, { true }), ("mute", { click("Mute") }, { [self] in model.muted }), ("sound on", { click("Mute") }, { [self] in !model.muted }),
+      ("motion off", { click("Motion 0") }, { [self] in model.fill == .off }), ("motion 60", { click("Motion 1") }, { [self] in model.fill == .sixty }), ("motion most", { click("Motion 2") }, { [self] in model.fill == .most }),
+      ("options", { click("Options") }, { true }), ("key m", { key("m") }, { [self] in model.muted }), ("key i", { key("i") }, { [self] in model.showDetails }), ("key 1", { key("1") }, { [self] in model.fill == .sixty }),
+      ("close", { [self] in if model.hint != nil { click("Close") } }, { [self] in model.hint == nil })]
+    for (i, s) in steps.enumerated() { DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.45) { [self] in
+      wake(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { s.1(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [self] in if !["full", "options"].contains(s.0), s.2() { pressed.append(s.0) } } } } }
+  }
+
   // MARK: Tests: a floating window that takes no focus, with the simulated card and silent output.
   private func test() {
     model.measuring = true; measureFrom()
@@ -110,6 +128,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if let b = value("--buffers").flatMap(Int.init) { player.layer.maximumDrawableCount = b }
     window.orderFrontRegardless(); if args.contains("--controls") { Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.wake() } }
     if let seed = value("--chaos").flatMap(UInt64.init) { chaos(seed) }
+    // Real mouse and key events, at the places where a person sees the controls. Each must do its job, not just light up.
+    if args.contains("--press") { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [self] in pressEverything() } }
     if let k = value("--strange").flatMap(Int.init) { Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [self] _ in sim!.strange(k); sim!.oddSound(k) } }
     if args.contains("--stalls") { Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [self] _ in sim!.stall(0.06) } }
     if args.contains("--resize") { var k = 0; Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [self] t in k += 1; if k > 60 { t.invalidate() }; window.setContentSize(NSSize(width: 700 + (k * 37) % 500, height: 400 + (k * 23) % 280)) } }
@@ -145,9 +165,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     _ = withUnsafeMutablePointer(to: &i) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(c)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &c) } }
     let use = Array(model.history.dropFirst(2)), n = Double(max(1, use.count)), shown = use.flatMap(\.shown).sorted(), gaps = zip(shown.dropFirst(), shown).map { ($0 - $1) * 1e3 }.sorted(), d = use.flatMap(\.delay).sorted(), w = use.flatMap(\.waited).sorted(), arrivals = use.flatMap(\.arrivals), between = zip(arrivals.dropFirst(), arrivals).map { ($0 - $1) * 1e3 }.sorted()
     let at = { (v: [Double], p: Double) in v.isEmpty ? 0 : v[min(v.count - 1, Int(Double(v.count) * p))] }, sum = { (k: KeyPath<Player.Report, Int>) in Double(use.map { $0[keyPath: k] }.reduce(0, +)) }, snd = model.sound.state, sig = player.signal
-    let phase: String; switch model.phase { case .waiting: phase = "waiting"; case .ask: phase = "ask"; case .permission: phase = "permission"; case .blocked: phase = "blocked"; case .starting: phase = "starting"; case .playing: phase = "playing"; case .noPicture: phase = "noPicture"; case .gone: phase = "gone" }
+    let phase: String; switch model.phase { case .waiting: phase = "waiting"; case .ask: phase = "ask"; case .permission: phase = "permission"; case .blocked: phase = "blocked"; case .starting: phase = "starting"; case .busy: phase = "busy"; case .playing: phase = "playing"; case .noPicture: phase = "noPicture"; case .gone: phase = "gone" }
     var r: [String: Any] = [:]
-    r["phase"] = phase; r["hint"] = model.hint.map { "\($0)" } ?? ""; r["card"] = model.card?.name ?? ""; r["mode"] = model.mode?.label ?? ""
+    r["phase"] = phase; r["sawBusy"] = sawBusy; r["full"] = window.styleMask.contains(.fullScreen); r["pressed"] = pressed.joined(separator: ", "); r["hint"] = model.hint.map { "\($0)" } ?? ""; r["card"] = model.card?.name ?? ""; r["mode"] = model.mode?.label ?? ""
     r["layout"] = sig.code; r["width"] = sig.width; r["height"] = sig.height; r["brightest"] = sig.brightest; r["seconds"] = use.count
     r["events"] = events; r["in"] = sum(\.frames) / n; r["new"] = sum(\.new) / n; r["drawn"] = sum(\.drawn) / n; r["shown"] = Double(shown.count) / n
     r["filled"] = sum(\.made) / n; r["dropped"] = sum(\.dropped); r["late"] = sum(\.late); r["gap50"] = at(gaps, 0.5); r["gap99"] = at(gaps, 0.99)

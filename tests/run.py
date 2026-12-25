@@ -105,10 +105,17 @@ STORIES = [
     ("USB 2 speed although plugged straight in: names the cable", "--sim usb2direct", 6, lambda r: r["phase"] == "playing" and r["hint"] == "slowCable"),
     ("black picture: explains after five seconds", "--sim black", 9, lambda r: r["hint"] == "black" and r["phase"] == "playing"),
     ("picture but empty sound: explains after ten seconds", "--sim nosound", 14, lambda r: r["phase"] == "playing" and r["hint"] == "noSound" and not r["heard"]),
+    ("sound that freezes mid-game is explained", "--sim freeze", 27, lambda r: r["phase"] == "playing" and r["hint"] == "noSound" and r["heard"]),
+    ("frozen sound that comes back is heard and the advice goes away", "--sim thaw", 17, lambda r: r["phase"] == "playing" and not r["hint"] and r["heard"]),
+    ("console loses power mid-game: explains", "--sim poweroff", 15, lambda r: r["phase"] == "playing" and r["hint"] == "black"),
+    ("console comes back after a power cut: game and sound return alone", "--sim powercut", 18, lambda r: r["phase"] == "playing" and not r["hint"] and r["heard"]),
+    ("another app holds the card: says so", "--sim busy", 3, lambda r: r["phase"] == "busy"),
+    ("the other app lets go: the game appears alone", "--sim busy", 8, lambda r: r["phase"] == "playing" and r["heard"]),
     ("card sends nothing: tries other modes, then says so", "--sim silent", 15, lambda r: r["phase"] == "noPicture"),
     ("unplugged and plugged back in", "--sim replug", 11, lambda r: r["phase"] == "playing" and r["shown"] > 25 and r["heard"]),
     ("the sound device appears after the picture", "--sim latesound", 7, lambda r: r["phase"] == "playing" and r["heard"] and r["soundGaps"] == 0 and r["shown"] > 57),
     ("card pauses 60 ms again and again: delay does not build up", "--sim ps5 --stalls", 9, lambda r: r["phase"] == "playing" and r["wait95"] < 12 and r["shown"] > 45),
+    ("every button and key does its job when pressed", "--sim usb2 --press", 9, lambda r: r["pressed"] == "full, mute, sound on, motion off, motion 60, motion most, options, key m, key i, key 1, close"),
     ("window dragged through sixty sizes", "--sim ps5 --resize", 9, lambda r: r["phase"] == "playing" and r["shown"] > 45),
 ] + [(f"broken frames and odd sound, kind {k}", f"--sim ps5 --strange {k}", 6, lambda r: r["phase"] == "playing" and r["shown"] > 20) for k in range(7)]
 
@@ -123,7 +130,7 @@ def stories():
             else: again.append(s)
     for s in again:  # four at once share one graphics chip; judge a failure alone before believing it
         s, r, p = one(s); good = bool(r) and s[3](r)
-        keep = ("phase", "hint", "shown", "filled", "wait95", "soundGaps", "heard", "cpu", "layout")
+        keep = ("phase", "hint", "shown", "filled", "wait95", "soundGaps", "heard", "cpu", "layout", "pressed")
         note("stories", s[0], good, "passed when run alone" if good else (json.dumps({k: round(v, 1) if isinstance(v, float) else v for k, v in r.items() if k in keep}) if r else f"exit {p.returncode} {p.stderr[-200:]}"))
 
 
@@ -212,6 +219,13 @@ def card():
         note("card", "sound without gaps", r["soundGaps"] == 0, f"{r['soundGaps']} gaps, {r['soundDelay']:.0f} ms")
         l = run(14, "--late-sound", "5") or {}; (REPORTS / "card-late.json").write_text(json.dumps(l, indent=1))
         note("card", "sound that appears after the picture is connected while playing", bool(l.get("sound")) and l["phase"] == "playing" and l["dropped"] == 0, f"longest picture wait {l.get('arrivalMax', 0):.0f} ms, {l.get('soundGaps', '?')} gaps")
+    tool_ = BUILD / "replug"; sh(["clang", "-o", tool_, ROOT / "tests" / "replug.c", "-framework", "IOKit", "-framework", "CoreFoundation"])
+    with ThreadPoolExecutor(2) as pool:
+        job = pool.submit(run, 16); time.sleep(6); cut = sh([tool_]).returncode; p = job.result() or {}
+        if cut: note("card", "disconnected while playing", None, "this card cannot be restarted from software")
+        else: note("card", "disconnected while playing: picture and sound return alone", p.get("phase") == "playing" and bool(p.get("sound")) and p.get("heard") == r["heard"], f"{p.get('phase')}, longest wait {p.get('arrivalMax', 0) / 1000:.1f} s, sound {p.get('sound') or 'none'}")
+        first = pool.submit(run, 7); time.sleep(2.5); second = run(16) or {}; first = first.result() or {}
+        note("card", "another app holds the card: says so, then plays alone", bool(second.get("sawBusy")) and second["phase"] == "playing" and first.get("dropped") == 0, f"said so: {second.get('sawBusy')}, then {second.get('phase')}")
     if r["brightest"] < 27: note("card", "a game on the screen", None, "the card sends black: no console connected, or HDCP is on")
     else: note("card", "a game on the screen", r["shown"] > 55, f"{r['new']:.0f} new a second, {r['shown']:.0f} shown, {r['delay50']:.0f} ms")
 

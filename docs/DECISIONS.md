@@ -146,3 +146,16 @@ of reserve is less than the 10.7 ms piece this card sends. Now it learns only ne
 - `picture but empty sound: explains after ten seconds`
 - `late settles without running dry`
 - `the game can be heard`
+
+## D-17 · 2026-12-25 · Tests press the buttons
+
+"no button works for me": the overlay passed on every click that hit no view of its own, and SwiftUI buttons have none. Only
+the volume slider did. No test had ever clicked. Now the controls report where they are (`Touch`), clicks there stay in the
+overlay, and a test sends real mouse and key events to each control and checks what it changed, not that it exists.
+Another app holding the card arrives as AVFoundation error -11817, thrown or as a later notice; both lead to the same words.
+
+- `every button and key does its job when pressed`
+- `another app holds the card: says so`
+- `the other app lets go: the game appears alone`
+- `console loses power mid-game: explains`
+- `disconnected while playing`

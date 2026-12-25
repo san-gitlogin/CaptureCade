@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Runs the whole thing so that the person does not have to: finds the card, picks the mode, recovers from trouble.
 final class Model: ObservableObject {
-  enum Phase: Equatable { case waiting, ask(Card), permission, blocked, starting, playing, noPicture, gone }
+  enum Phase: Equatable { case waiting, ask(Card), permission, blocked, starting, busy, playing, noPicture, gone }
   @Published private(set) var phase = Phase.waiting
   @Published private(set) var card: Card?
   @Published private(set) var mode: Mode?
@@ -26,7 +26,7 @@ final class Model: ObservableObject {
 
   let player: Player, sound = Sound(), source: CardSource
   private let store: UserDefaults?, simulated: Bool
-  private var order: [Mode] = [], attempt = 0, run = 0, firstFrame = false, trouble = 0, activity: NSObjectProtocol?, timer: Timer?, blackSince: Date?, sawPicture = false, retry: DispatchWorkItem?
+  private var order: [Mode] = [], attempt = 0, run = 0, firstFrame = false, trouble = 0, activity: NSObjectProtocol?, timer: Timer?, dark = 0, sawPicture = false, retry: DispatchWorkItem?
   private(set) var history: [Player.Report] = []
   /// Tests keep every second; a person playing for hours must not.
   var measuring = false
@@ -97,11 +97,11 @@ final class Model: ObservableObject {
 
   private func begin() {
     guard let c = card else { return }; run += 1; let me = run, m = order[min(attempt, order.count - 1)]
-    retry?.cancel(); firstFrame = false; sawPicture = false; blackSince = nil; quiet = 0; if hint != .heat { hint = nil }; mode = m; phase = .starting; sound.stop()
+    retry?.cancel(); firstFrame = false; sawPicture = false; dark = 0; quiet = 0; if hint != .heat { hint = nil }; mode = m; if phase != .busy { phase = .starting }; sound.stop() // "in use" stays on the screen while trying again
     source.start(c, m, run: me) { [weak self] e in DispatchQueue.main.async { guard let self, self.run == me else { return }; if let e { self.recover(e) } } }
     // Some cards list modes they cannot deliver. No picture in four seconds: try the next size.
     DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
-      guard let self, self.run == me, !self.firstFrame, self.phase == .starting else { return }
+      guard let self, self.run == me, !self.firstFrame, self.phase == .starting || self.phase == .busy else { return }
       if let next = self.order.indices.first(where: { $0 > self.attempt && self.order[$0].label != m.label }), self.attempt < 12, next < self.order.count, Set(self.order[0...next].map(\.label)).count <= 4 { Log.write("no picture at \(m.label), trying \(self.order[next].label)"); self.attempt = next; self.begin() }
       else { Log.write("no picture in any mode"); self.phase = .noPicture; self.attempt = 0 }
     }
@@ -112,14 +112,16 @@ final class Model: ObservableObject {
     if !simulated, AVCaptureDevice.authorizationStatus(for: .audio) == .denied { hint = .silent }
     else if let c = card, source.link(c) != .fast, !choices.contains(where: { $0.height >= 1080 && $0.rate > 55 }) { hint = source.link(c) == .slowHub ? .slowPort : .slowCable }
   }
+  /// What a source answers when another app holds the card.
+  static let inUse = "Another app is using the card"
   private func recover(_ why: String) {
-    guard card != nil else { return }; Log.write("trouble: \(why)"); trouble += 1; run += 1; source.stop(); phase = .starting
+    guard card != nil else { return }; if trouble < 5 || trouble % 60 == 0 { Log.write("trouble: \(why)") }; trouble += 1; run += 1; source.stop(); let busy = why == Self.inUse; phase = busy ? .busy : .starting
     let w = DispatchWorkItem { [weak self] in guard let self, let c = self.card, self.source.cards().contains(c) else { return }; self.begin() }; retry = w
-    DispatchQueue.main.asyncAfter(deadline: .now() + min(8, 0.5 * pow(2, Double(trouble - 1))), execute: w)
+    DispatchQueue.main.asyncAfter(deadline: .now() + (busy ? 1 : min(8, 0.5 * pow(2, Double(min(trouble, 9) - 1)))), execute: w)
   }
   private func close() { run += 1; retry?.cancel(); source.stop(); sound.stop(); card = nil; mode = nil; hint = nil; if let a = activity { ProcessInfo.processInfo.endActivity(a); activity = nil } }
   func quit() { close() }
-  func dismissHint() { if hint == .noSound { quiet = -.max }; hint = nil; blackSince = .distantFuture }
+  func dismissHint() { if hint == .noSound { quiet = -.max }; if hint == .black { dark = -.max }; hint = nil }
 
   // MARK: Once a second
 
@@ -129,11 +131,12 @@ final class Model: ObservableObject {
     if r.frames == 0, phase == .playing { stillness += 1; if stillness == 3 { recover("no frames for three seconds") } } else { stillness = 0; if r.frames > 0, phase == .noPicture { phase = .playing } }
     // Copy protection shows up as a perfectly black, silent picture.
     let sig = player.signal, snd = sound.state, ear = sound.listen()
-    if sig.brightest > 26 || snd.heard { sawPicture = true; if hint == .black { hint = nil } }
-    if !sawPicture, r.frames > 0 { if blackSince == nil { blackSince = Date() } else if let b = blackSince, Date().timeIntervalSince(b) > 5, hint == nil || hint == .slowPort || hint == .slowCable { hint = .black } }
+    // Later it means the console went off or to sleep; a loading screen is black too, so then wait longer.
+    if sig.brightest > 26 || ear.moving >= 5 { sawPicture = true; dark = 0; if hint == .black { hint = nil } }
+    else if r.frames > 0, dark >= 0 { dark += 1; if dark >= (sawPicture ? 10 : 5), hint != .heat, hint != .silent { hint = .black } }
     // Even a quiet game is never perfectly still for long: then the console sends its sound somewhere else.
     if ear.moving >= 5 { quiet = min(quiet, 0); if hint == .noSound { hint = nil } }
-    else if ear.pieces > 0, sig.brightest > 26, quiet >= 0 { quiet += 1; if quiet >= 10, hint == nil { hint = .noSound } }
+    else if ear.pieces > 0, sig.brightest > 26, r.new >= 10, quiet >= 0 { quiet += 1; if quiet >= (snd.heard ? 20 : 10), hint == nil { hint = .noSound } } // a still menu may be silent
     let mid = { (v: [Double]) in v.isEmpty ? 0 : v.sorted()[v.count / 2] }, d = mid(r.delay)
     if d > 0 { sound.follow(pictureDelay: d) }
     let note = !simulated && (logged < 40 || logged % 30 == 0); if !simulated { logged += 1 } // every second at first, then twice a minute

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.3
+
+- The buttons work. Full screen, mute, smooth motion, options and the close button of a message let every click fall through to the game.
+- The keys 0, 1 and 2 choose smooth motion, as the menu says. They needed the command key by mistake.
+- When another app holds the card, CaptureCade says so and starts within a second or so of it being released (it was up to eight).
+- A console that goes off in the middle of a game is explained, and the game returns alone.
+- "No sound" is no longer said about a quiet menu that stands still.
+
 ## 0.4.2
 
 - Frozen sound is recognised by its lack of movement, not only by zeros, and the advice is to restart the card.

@@ -11,7 +11,7 @@ final class SimCard: CardSource {
   private var soundThere = true, soundOpen = true // sq
   /// Like real cards after a replug: the picture is there first, the sound device appears this much later and is announced.
   private var soundAfter: Double { story == "replug" || story == "latesound" ? 1.5 : 0 }
-  private let q = DispatchQueue(label: "sim", qos: .userInteractive), sq = DispatchQueue(label: "sim.sound", qos: .userInteractive); private var timer: DispatchSourceTimer?, tone: DispatchSourceTimer?, scene: Scene!
+  private let q = DispatchQueue(label: "sim", qos: .userInteractive), sq = DispatchQueue(label: "sim.sound", qos: .userInteractive); private var timer: DispatchSourceTimer?, tone: DispatchSourceTimer?, scene: Scene!, refusals = 0
   init(device: MTLDevice, story: String, game: Double) { self.device = device; self.story = story; self.game = game; connected = story != "none" }
   func cards() -> [Card] {
     var phone = Card(id: "phone", name: "iPhone Camera"); phone.isPhoneOrBuiltIn = true
@@ -22,14 +22,17 @@ final class SimCard: CardSource {
   func link(_ c: Card) -> Link { story == "usb2" ? .slowHub : story == "usb2direct" ? .slowDirect : .fast }
   func start(_ c: Card, _ m: Mode, run: Int, done: @escaping (String?) -> Void) { q.async { [self] in
     halt(); live = run; let codes = ["yuvs": kCVPixelFormatType_422YpCbCr8_yuvs, "x420": kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange]; scene = try! Scene(device: device, width: m.width, height: m.height, code: codes[m.code] ?? kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
+    if story == "busy", refusals < 3 { refusals += 1; done(Model.inUse); return }
     done(nil); if story == "silent" { return }
     // A dozen pictures drawn once, then replayed, so the test signal itself costs almost nothing.
     let black = story == "black", loop = black ? [scene.frame(0, black: true)] : (0..<8).map { i in autoreleasepool { scene.frame(40 + Double(i < 5 ? i : 8 - i) * 60 / game, hdr: story == "hdr") } }
+    // Days that go wrong in the middle: the console loses power (for good, or for twelve seconds), the card's sound freezes.
+    let tale = self.story, night = scene.frame(0, black: true), off = { (s: Double) in tale == "poweroff" ? s > 2 : tale == "powercut" && s > 2 && s < 14.5 }, frozen = { (s: Double) in tale == "nosound" || (tale == "freeze" && s > 2) || (tale == "thaw" && s < 12.5) }
     let t = DispatchSource.makeTimerSource(flags: .strict, queue: q), t0 = CACurrentMediaTime(); t.schedule(deadline: .now(), repeating: 1 / m.rate, leeway: .nanoseconds(0))
-    t.setEventHandler { [self] in let now = CACurrentMediaTime(), k = Int((now - t0) * min(game, m.rate) + 0.02); onFrame?(loop[k % loop.count], now, live) }; t.resume(); timer = t
+    t.setEventHandler { [self] in let now = CACurrentMediaTime(), k = Int((now - t0) * min(game, m.rate) + 0.02); onFrame?(off(now - t0) ? night : loop[k % loop.count], now, live) }; t.resume(); timer = t
     let d = AudioStreamBasicDescription(mSampleRate: 48000, mFormatID: kAudioFormatLinearPCM, mFormatFlags: 12, mBytesPerPacket: 4, mFramesPerPacket: 1, mBytesPerFrame: 4, mChannelsPerFrame: 2, mBitsPerChannel: 16, mReserved: 0)
     let s = DispatchSource.makeTimerSource(flags: .strict, queue: sq); s.schedule(deadline: .now(), repeating: 480.0 / 48000, leeway: .nanoseconds(0)); var pcm = [Int16](repeating: 0, count: 960), phase = 0.0
-    s.setEventHandler { [self] in guard soundOpen else { return }; for i in 0..<480 { let v = black ? 0 : story == "nosound" ? -256 : // a real card sent this fixed number instead of zeros
+    s.setEventHandler { [self] in guard soundOpen else { return }; let age = CACurrentMediaTime() - t0; for i in 0..<480 { let v = black || off(age) ? 0 : frozen(age) ? -256 : // a real card sent this fixed number instead of zeros
         Int16(3000 * sin(phase)); phase += 2 * .pi * 440 / 48000; pcm[2 * i] = v; pcm[2 * i + 1] = v }
       pcm.withUnsafeMutableBytes { var l = AudioBufferList(mNumberBuffers: 1, mBuffers: AudioBuffer(mNumberChannels: 2, mDataByteSize: 1920, mData: $0.baseAddress)); withUnsafeMutablePointer(to: &l) { onSound?(UnsafeMutableAudioBufferListPointer($0), d, 480) } } }
     let late = soundAfter; sq.async { self.soundThere = late == 0; self.soundOpen = late == 0 }; s.resume(); tone = s

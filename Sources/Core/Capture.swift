@@ -55,6 +55,10 @@ final class Capture: NSObject, CardSource, AVCaptureVideoDataOutputSampleBufferD
       return f.videoSupportedFrameRateRanges.enumerated().map { Mode(width: Int(s.width), height: Int(s.height), rate: $1.maxFrameRate, code: code, format: i, range: $0) } }
   }
 
+  /// macOS says "Cannot Use V-Z632" for a card that another app holds, sometimes thrown and sometimes as a later notice.
+  private func reason(_ e: Error, _ d: AVCaptureDevice) -> String {
+    let c = (e as? AVError)?.code ?? AVError.Code(rawValue: (e as NSError).code)
+    return c == .deviceLockedForConfigurationByAnotherProcess || c == .deviceInUseByAnotherApplication || c == .deviceAlreadyUsedByAnotherSession || (d.isConnected && d.isInUseByAnotherApplication) ? Model.inUse : "\(e.localizedDescription) (\((e as NSError).domain) \((e as NSError).code))" }
   func start(_ c: Card, _ m: Mode, run: Int, done: @escaping (String?) -> Void) { control.async { [self] in
     close(); pictures.sync { live = run }
     guard let d = devices(.video).first(where: { $0.uniqueID == c.id }), m.format < d.formats.count else { done("The card went away"); return }
@@ -73,15 +77,16 @@ final class Capture: NSObject, CardSource, AVCaptureVideoDataOutputSampleBufferD
       let pick = Engine.layouts.contains(native) && offered.contains(native) ? native : Engine.layouts.first(where: offered.contains) ?? kCVPixelFormatType_32BGRA
       o.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: pick, kCVPixelBufferMetalCompatibilityKey as String: true, kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()]
       addSound(c, d, to: s)
-    } catch { s.commitConfiguration(); unlock(); done(error.localizedDescription); return }
+    } catch {
+      s.commitConfiguration(); unlock(); done(reason(error, d)); return }
     s.commitConfiguration(); session = s; playing = (c, d)
     for n in [AVCaptureSession.runtimeErrorNotification, AVCaptureSession.wasInterruptedNotification] {
       tokens.append(NotificationCenter.default.addObserver(forName: n, object: s, queue: .main) { [weak self] x in
-        self?.onTrouble?((x.userInfo?[AVCaptureSessionErrorKey] as? NSError)?.localizedDescription ?? "Another app took over the card") }) }
+        guard let self else { return }; self.onTrouble?((x.userInfo?[AVCaptureSessionErrorKey] as? NSError).map { self.reason($0, d) } ?? Model.inUse) }) }
     s.startRunning()
     let now = CMVideoFormatDescriptionGetDimensions(d.activeFormat.formatDescription)
     Log.write("asked for \(m.label) \(m.code); running \(now.width)x\(now.height) at \(String(format: "%.3f", 1 / max(0.001, d.activeVideoMinFrameDuration.seconds)))")
-    done(s.isRunning ? nil : "The card did not start")
+    done(s.isRunning ? nil : d.isInUseByAnotherApplication ? Model.inUse : "The card did not start")
     // Its sound may appear after its picture. That is announced, but an announcement can be early, so look again as well.
     for wait in [1.0, 3, 10] { control.asyncAfter(deadline: .now() + wait) { [weak self, weak s] in guard let self, let s, self.session === s else { return }; self.completeSound() } }
   } }
