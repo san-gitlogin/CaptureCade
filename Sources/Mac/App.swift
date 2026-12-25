@@ -123,7 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     model.measuring = true; measureFrom()
     model.sound.change { $0.silentOutput = true }; player.settings.burden = value("--burden").flatMap(Int.init) ?? 0; window.level = .floating; window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]; window.ignoresMouseEvents = true
     if let s = value("--size")?.split(separator: "x").compactMap({ Double($0) }), s.count == 2 { window.setContentSize(NSSize(width: s[0], height: s[1])); window.center() }
-    if let f = value("--fill").flatMap(Int.init) { model.fill = .init(rawValue: f)! }; if args.contains("--metalfx") { model.metalFX = true }; if args.contains("--smooth") { model.lowDelay = false }; if args.contains("--details") { model.showDetails = true }
+    if let f = value("--fill").flatMap(Int.init) { model.fill = .init(rawValue: f)! }; if args.contains("--metalfx") { model.metalFX = true }; if args.contains("--quick") { model.lowDelay = true }; if args.contains("--details") { model.showDetails = true }
     if args.contains("--full") { window.level = .normal; window.collectionBehavior = .fullScreenPrimary; NSApp.setActivationPolicy(.regular); NSApp.activate(); window.makeKeyAndOrderFront(nil); DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.window.toggleFullScreen(nil) } }
     if let b = value("--buffers").flatMap(Int.init) { player.layer.maximumDrawableCount = b }
     window.orderFrontRegardless(); if args.contains("--controls") { Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.wake() } }

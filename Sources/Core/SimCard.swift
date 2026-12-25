@@ -26,10 +26,12 @@ final class SimCard: CardSource {
     done(nil); if story == "silent" { return }
     // A dozen pictures drawn once, then replayed, so the test signal itself costs almost nothing.
     let black = story == "black", loop = black ? [scene.frame(0, black: true)] : (0..<8).map { i in autoreleasepool { scene.frame(40 + Double(i < 5 ? i : 8 - i) * 60 / game, hdr: story == "hdr") } }
+    // Fast driving for two seconds, then a scene where only something small moves: every one of those pictures counts.
+    let crawl = story != "crawl" ? [] : (0..<8).map { i -> CVPixelBuffer in let b = scene.frame(40); CVPixelBufferLockBaseAddress(b, []); let p = CVPixelBufferGetBaseAddress(b)!, r = CVPixelBufferGetBytesPerRow(b); for y in 400..<424 { memset(p + y * r + 800 + i * 40, 200, 32) }; CVPixelBufferUnlockBaseAddress(b, []); return b }
     // Days that go wrong in the middle: the console loses power (for good, or for twelve seconds), the card's sound freezes.
     let tale = self.story, night = scene.frame(0, black: true), off = { (s: Double) in tale == "poweroff" ? s > 2 : tale == "powercut" && s > 2 && s < 14.5 }, frozen = { (s: Double) in tale == "nosound" || (tale == "freeze" && s > 2) || (tale == "thaw" && s < 12.5) }
     let t = DispatchSource.makeTimerSource(flags: .strict, queue: q), t0 = CACurrentMediaTime(); t.schedule(deadline: .now(), repeating: 1 / m.rate, leeway: .nanoseconds(0))
-    t.setEventHandler { [self] in let now = CACurrentMediaTime(), k = Int((now - t0) * min(game, m.rate) + 0.02); onFrame?(off(now - t0) ? night : loop[k % loop.count], now, live) }; t.resume(); timer = t
+    t.setEventHandler { [self] in let now = CACurrentMediaTime(), k = Int((now - t0) * min(game, m.rate) + 0.02); onFrame?(!crawl.isEmpty && now - t0 > 2 ? crawl[k % 8] : off(now - t0) ? night : loop[k % loop.count], now, live) }; t.resume(); timer = t
     let d = AudioStreamBasicDescription(mSampleRate: 48000, mFormatID: kAudioFormatLinearPCM, mFormatFlags: 12, mBytesPerPacket: 4, mFramesPerPacket: 1, mBytesPerFrame: 4, mChannelsPerFrame: 2, mBitsPerChannel: 16, mReserved: 0)
     let s = DispatchSource.makeTimerSource(flags: .strict, queue: sq); s.schedule(deadline: .now(), repeating: 480.0 / 48000, leeway: .nanoseconds(0)); var pcm = [Int16](repeating: 0, count: 960), phase = 0.0
     s.setEventHandler { [self] in guard soundOpen else { return }; let age = CACurrentMediaTime() - t0; for i in 0..<480 { let v = black || off(age) ? 0 : frozen(age) ? -256 : // a real card sent this fixed number instead of zeros

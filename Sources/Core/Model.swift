@@ -14,7 +14,8 @@ final class Model: ObservableObject {
   @Published var volume = 1.0 { didSet { let v = Float(volume); sound.change { $0.volume = v }; keep("volume", volume) } }
   @Published var muted = false { didSet { let m = muted; sound.change { $0.muted = m } } }
   @Published var fill = Fill.sixty { didSet { player.settings.rate = fill.rate; keep("fill", fill.rawValue) } }
-  @Published var lowDelay = true { didSet { player.lowDelay = lowDelay; pace(); keep("lowDelay", lowDelay) } }
+  /// Off: played at constant speed from a small reserve. On: every picture as soon as it can be there, stutters included.
+  @Published var lowDelay = false { didSet { pace(); keep("quick", lowDelay) } }
   @Published var metalFX = false { didSet { player.settings.metalFX = metalFX; keep("metalFX", metalFX) } }
   @Published var swapSides = false { didSet { let w = swapSides; sound.change { $0.swapSides = w }; keep("swapSides", swapSides) } }
   @Published var colours = Engine.Colours.automatic { didSet { player.settings.colours = colours; keep("colours", colours.rawValue) } }
@@ -34,11 +35,11 @@ final class Model: ObservableObject {
   init(player: Player, source: CardSource, store: UserDefaults?) {
     self.player = player; self.source = source; self.store = store; simulated = source is SimCard
     if let s = store {
-      s.register(defaults: ["volume": 1.0, "fill": 1, "lowDelay": true]); volume = s.double(forKey: "volume"); fill = Fill(rawValue: s.integer(forKey: "fill")) ?? .sixty; lowDelay = s.bool(forKey: "lowDelay")
+      s.register(defaults: ["volume": 1.0, "fill": 1, "quick": false]); volume = s.double(forKey: "volume"); fill = Fill(rawValue: s.integer(forKey: "fill")) ?? .sixty; lowDelay = s.bool(forKey: "quick")
       swapSides = s.bool(forKey: "swapSides"); metalFX = s.bool(forKey: "metalFX"); colours = .init(rawValue: s.integer(forKey: "colours")) ?? .automatic
     }
     let v = Float(volume), w = swapSides; sound.change { $0.volume = v; $0.swapSides = w }
-    player.settings = Player.Settings(rate: fill.rate, metalFX: metalFX, colours: colours); player.lowDelay = lowDelay; pace()
+    player.settings = Player.Settings(rate: fill.rate, metalFX: metalFX, colours: colours); pace()
     source.onFrame = { [player] b, t, r in player.submit(b, at: t, run: r) }
     player.onFirst = { [weak self] r in self?.arrived(r) }
     source.onCards = { [weak self] in self?.look() }
@@ -51,7 +52,7 @@ final class Model: ObservableObject {
   }
   /// The most pictures the current screen can show each second.
   var screenRate = 60 { didSet { pace() } }
-  private func pace() { player.settings.prompt = lowDelay && screenRate >= 100 }
+  private func pace() { var s = player.settings; s.prompt = lowDelay && screenRate >= 100; s.steady = !lowDelay; player.settings = s }
   private func keep(_ k: String, _ v: Any) { store?.set(v, forKey: k) }
   private func heat() {
     let t = ProcessInfo.processInfo.thermalState, low = ProcessInfo.processInfo.isLowPowerModeEnabled

@@ -122,6 +122,8 @@ final class Capture: NSObject, CardSource, AVCaptureVideoDataOutputSampleBufferD
   private func close() { if tokens.count > 2 { tokens[2...].forEach(NotificationCenter.default.removeObserver); tokens.removeSubrange(2...) }; session?.stopRunning(); session = nil; playing = nil; voice = nil; unlock() }
   func stop() { control.async { self.close() } }
 
+  private(set) static var lost = 0 // pictures the system threw away before we saw them
+  func captureOutput(_ o: AVCaptureOutput, didDrop s: CMSampleBuffer, from c: AVCaptureConnection) { if CMSampleBufferGetFormatDescription(s).map(CMFormatDescriptionGetMediaType) == kCMMediaType_Video { Self.lost += 1 } }
   func captureOutput(_ o: AVCaptureOutput, didOutput s: CMSampleBuffer, from c: AVCaptureConnection) {
     if let b = CMSampleBufferGetImageBuffer(s) { onFrame?(b, CACurrentMediaTime(), live); return }
     guard let f = CMSampleBufferGetFormatDescription(s), let d = CMAudioFormatDescriptionGetStreamBasicDescription(f)?.pointee else { return }

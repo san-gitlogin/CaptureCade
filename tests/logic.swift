@@ -53,6 +53,32 @@ func play(signal: Double, game: Double, screen: Double, rate: Double, seconds: D
   res.skips = p.skipped; let usual = positions.sorted()[positions.count / 2]; res.worst = positions.max()! * 1000
   res.evenness = Double(positions.filter { abs($0 - usual) < 0.0005 }.count) / Double(positions.count); res.delay = delays.reduce(0, +) / Double(delays.count) * 1000; return res
 }
+/// A real or modelled card's frames through the glide. Stutter: the share of pictures where the motion runs at less than a fifth or more than 1.8 times its speed.
+func glide(_ frames: [(Double, Bool)], truth: [Double]?, fps: Double, screen: Double, rate: Double, burst: Double = 0) -> (stutter: Double, delay: Double, shown: Double, worst: Double) {
+  var p = Pacer<Int>(), a = 0, k = -1, now = 0.0037, last: (Double, Double)?, off = 0, n = 0, delays: [Double] = [], worst = 0.0, queue: [(Double, Int)] = []; p.refresh = 1 / screen
+  func at(_ i: Int) -> Double { i < 0 ? 0 : truth.map { $0[min(i, $0.count - 1)] } ?? Double(i) / fps }
+  while a < frames.count { now += 1 / screen
+    while a < frames.count, frames[a].0 <= now { let f = frames[a]; p.heard(f.0); if !f.1 { k += 1; queue.append((f.0 + 0.005, p.arrive(k, at: f.0))) }; a += 1 }
+    while let q = queue.first, q.0 <= now { p.ready(q.1); queue.removeFirst() }
+    if let s = p.glide(now, upTo: rate) { let here = at(s.content - 1) + (at(s.content) - at(s.content - 1)) * s.t
+      if let l = last, now > 6 { let v = (here - l.1) / (now - l.0); n += 1; if abs(v - 1) > 0.8 { off += 1 }; worst = max(worst, v); if s.t > 0.999 { delays.append((now - s.arrival) * 1e3) } }
+      last = (now, here) } }
+  return (100 * Double(off) / Double(max(1, n)), delays.sorted()[delays.count / 2], Double(n) / (now - 6), worst)
+}
+func gliding() {
+  print("Gliding: cards that repeat one picture a second and lose another")
+  let words = try! String(contentsOfFile: "tests/gta6.txt", encoding: .utf8).split(separator: "\n")[1].split(separator: " "); var t = 0.0
+  let gta = words.map { w -> (Double, Bool) in t += Double(w.filter(\.isNumber))! / 1e4; return (t, w.hasSuffix("r")) }
+  /// A console at exactly 60, a card at 60.83, one frame in 73 thrown away.
+  func card(_ fps: Int, _ speed: Double) -> ([(Double, Bool)], [Double]) { var out: [(Double, Bool)] = [], truth: [Double] = [], spare = 0.4, last = -1, r = Rand()
+    for i in 0..<Int(40 * speed) { spare += (speed - 60) / speed; if spare >= 1 { spare -= 1; continue }; let c = Int(Double(i) / speed * 60 + 1e-9) * fps / 60; out.append((Double(i) / speed + 0.01 + abs(r.gauss()) * 0.0002, c == last)); if c != last { truth.append(Double(c) / Double(fps)) }; last = c }
+    return (out, truth) }
+  for (screen, rate, stutter, delay) in [(120.0, 60.0, 1.0, 46.0), (120, 120, 0.3, 54), (60, 60, 0.3, 48)] { let g = glide(gta, truth: nil, fps: 30, screen: screen, rate: rate)
+    check(g.stutter < stutter && g.delay < delay, String(format: "real GTA 6 at %.0f on a %.0f Hz screen: %.2f%% stutters, %.1f shown/s, delay %.0f ms", rate, screen, g.stutter, g.shown, g.delay)) }
+  for (fps, speed) in [(60, 60.83), (30, 60.83), (60, 60.0001), (30, 60.0001)] { let (f, truth) = card(fps, speed); for (screen, rate) in [(120.0, 60.0), (120, 120), (60, 60)] { let g = glide(f, truth: truth, fps: Double(fps), screen: screen, rate: rate)
+    check(g.stutter < 0.45 && g.shown > rate * 0.985 && g.delay < (speed > 60.1 ? 50 : 40), String(format: "%d fps game, card at %.2f, shown at %.0f on %.0f Hz: %.2f%% stutters, %.1f shown/s, delay %.0f ms", fps, speed, rate, screen, g.stutter, g.shown, g.delay)) } }
+  do { let (f, truth) = card(30, 60.0001), g = glide(f, truth: truth, fps: 30, screen: 120, rate: 0); check(g.stutter < 0.1 && abs(g.shown - 30) < 0.6, String(format: "no made pictures: %.1f shown/s, %.2f%% stutters, delay %.0f ms", g.shown, g.stutter, g.delay)) }
+}
 /// A 60 fps game that now and then holds one picture twice, filled to 120. How far may the motion jump from one refresh to the next?
 func hitches() {
   var p = Pacer<Int>(), arrival = 1.0, moments: [Double] = [0], shown: [(Double, Double)] = []; p.refresh = 1.0 / 120
@@ -63,7 +89,7 @@ func hitches() {
   check(jump < 18 && back > -0.0001, String(format: "a game that skips a picture: motion jumps at most %.1f ms in one refresh", jump))
 }
 func pacing() {
-  hitches()
+  hitches(); gliding()
   print("Pacing, one minute each, with USB timing jitter")
   func t(_ name: String, _ r: Result, fps: Double, even: Double, delay: Double, skips: Int = 6) {
     let got = Double(r.shown) / 58

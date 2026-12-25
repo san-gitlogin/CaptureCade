@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+- Pictures are played the way sound is: at one constant speed, from the smallest reserve that works. Capture cards run on their own clock; next to a console's exact 60 they double one picture a second and lose another. Both are now hidden, the lost one is made anew. Costs about 14 ms; Options, Lowest delay goes back to the quickest way.
+- A slow scene after a fast one no longer loses pictures. The app took small changes for repeats.
+- Smooth motion no longer switches itself off on a fast chip: waiting for the screen was mistaken for a slow chip.
+
 ## 0.4.4
 
 - Smooth motion at 120 is even: every picture stays for exactly one refresh. Up to a third of them came early or late before, which the count of 120 a second hid.

@@ -105,6 +105,8 @@ STORIES = [
     ("USB 2 speed although plugged straight in: names the cable", "--sim usb2direct", 6, lambda r: r["phase"] == "playing" and r["hint"] == "slowCable"),
     ("black picture: explains after five seconds", "--sim black", 9, lambda r: r["hint"] == "black" and r["phase"] == "playing"),
     ("picture but empty sound: explains after ten seconds", "--sim nosound", 14, lambda r: r["phase"] == "playing" and r["hint"] == "noSound" and not r["heard"]),
+    ("a slow scene after a fast one: no picture is taken for a repeat", "--sim crawl --game 60", 9, lambda r: r["new"] > 57 and r["shown"] > 57),
+    ("a 30 fps game filled to 60 is evenly spaced", "--sim ps5", 7, lambda r: r["shown"] > 58 and r["uneven"] < 2),
     ("sound that freezes mid-game is explained", "--sim freeze", 27, lambda r: r["phase"] == "playing" and r["hint"] == "noSound" and r["heard"]),
     ("frozen sound that comes back is heard and the advice goes away", "--sim thaw", 17, lambda r: r["phase"] == "playing" and not r["hint"] and r["heard"]),
     ("console loses power mid-game: explains", "--sim poweroff", 15, lambda r: r["phase"] == "playing" and r["hint"] == "black"),

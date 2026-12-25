@@ -1,6 +1,6 @@
 # Where things stand
 
-Version 0.4.4, 2026-12-25. Local git only; nothing is published.
+Version 0.5.0, 2026-12-25. Local git only; nothing is published.
 
 **Works, measured:** everything in `tests/run.py`. The owner's V-Z632 opens by itself and delivers 30 of 30 frames.
 
@@ -11,6 +11,8 @@ Version 0.4.4, 2026-12-25. Local git only; nothing is published.
 - [x] Sound from a real PS5, heard by the owner on 2026-12-25. Before that the card's sound was frozen, for OBS too; pulling its cable cured it. What froze it is not known.
 - [ ] The true delay from the card to the glass. The quick way at 60 reports pictures between two refreshes, so its number leaves out the last step. A phone filming both screens in slow motion would tell.
 - [ ] A real M1. Slower chips are only imitated here, by repeating the graphics work.
+- [x] GTA 6 on the real PS5, 2026-12-25: filled to 60, 1340 of 1343 pictures on the screen for exactly two refreshes.
+- [ ] Stories and speed tests with 0.5.0: they need the screen, and the owner was playing. Their delay limits are still those of 0.4.4.
 - [x] Every control pressed with a real mouse on the real app with a running PS5; 120 pictures a second in full screen, 11 ms.
 - [ ] M1, MacBook Neo, a 60 Hz screen, a real iPad (needs Xcode).
 - [ ] Hours of play; full screen with 0.3.

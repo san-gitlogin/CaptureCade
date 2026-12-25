@@ -19,10 +19,11 @@ struct Governor {
     let span = now - start; guard span >= 1.5, total >= 20 else { return }
     let lateShare = Double(late) / Double(total), load = busy / span
     late = 0; total = 0; busy = 0; start = now
-    if lateShare > 0.05 || load > 0.8, level < .plain {
+    // Late while the graphics chip is mostly idle is not a slow chip, and doing less would not help.
+    if (lateShare > 0.05 && load > 0.25) || load > 0.8, level < .plain {
       if now - goodSince < 20 { patience = min(300, patience * 2) } // stepping up just failed: wait longer next time
       level = Level(rawValue: level.rawValue + 1)!; goodSince = now
-    } else if lateShare > 0.01 || load > 0.5 { goodSince = now }
+    } else if (lateShare > 0.01 && load > 0.25) || load > 0.5 { goodSince = now }
     else if now - goodSince > patience, level > floor { level = Level(rawValue: level.rawValue - 1)!; goodSince = now }
   }
 }

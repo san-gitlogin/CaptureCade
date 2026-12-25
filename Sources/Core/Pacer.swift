@@ -14,7 +14,7 @@ struct Pacer<Content> {
 
   /// Every captured frame, repeated or not: learns the signal's rate.
   mutating func heard(_ now: Double) {
-    let d = now - lastFrame; lastFrame = now
+    let d = now - lastFrame; lastFrame = now; heardSince += 1
     if d > 0.003, d < 0.07 { signal += (d - signal) * (abs(d - signal) > signal * 0.4 ? 0.02 : 0.05) }
   }
   /// Time since the last new picture, rounded to whole signal frames so USB jitter does not reach the screen.
@@ -35,7 +35,66 @@ struct Pacer<Content> {
     lastNew = now
     for k in 1...n { queue.append(Step(content: c, t: Double(k) / Double(n), due: now + Double(k - 1) * gap / Double(n), arrival: now)) }
   }
-  mutating func clear() { queue.removeAll(keepingCapacity: true) }
+  mutating func clear() { queue.removeAll(keepingCapacity: true); pictures = pictures.suffix(1); history = []; rest = 0; again = true }
+
+  // MARK: Gliding
+  //
+  // The way sound is played: at one constant speed, from a reserve kept as small as it can be. A capture card runs on its
+  // own clock. Beside a console's exact 60 it repeats a picture about once a second, and to get back to 60 another one is
+  // thrown away. Shown as they arrive, both are stutters. So every picture first gets its place on the console's own
+  // timeline, and every refresh then shows what belongs at that moment, made from the two pictures around it if need be.
+
+  private struct Picture { let content: Content, place: Double, before: Double, arrival: Double, id: Int; var ready = false }
+  private var pictures: [Picture] = [], heardSince = 0, id = 0, place = 0.0, steps: [Int] = [], line = 0.0, shownAt = -1.0, rest = 0.0, wait = 0, history: [Int] = [], stride = 0.0, again = false
+  /// The rate the console means: 60, not the 60.8 a card may make of it.
+  private var beats: Double { let r = 1 / signal; return [24, 25, 30, 50, 60, 100, 120, 144, 240].first { abs($0 - r) < $0 * 0.03 } ?? r }
+
+  mutating func repaint() { again = true }
+  /// A new picture. Returns its number, for `ready` once the graphics chip has prepared it.
+  mutating func arrive(_ c: Content, at now: Double) -> Int {
+    let raw = lastNew == 0 ? 60 : max(1, Int(((now - lastNew) * beats).rounded())), hole = raw > heardSince; lastNew = now; heardSince = 0
+    steps.append(raw); if steps.count > 9 { steps.removeFirst() }
+    // A game at 30 brings a new picture every second frame. One that seems to come after three or after one is the card's
+    // doing: a repeated or a lost frame. Only at one picture per frame does a hole mean that a picture is really gone.
+    let usual = steps.sorted()[steps.count / 2], steady = steps.count >= 5 && steps.filter { abs($0 - usual) <= 1 }.count * 4 >= steps.count * 3
+    let before = place; place += Double(steady && abs(raw - usual) <= 1 && !(usual == 1 && hole) ? usual : raw); id += 1
+    pictures.append(Picture(content: c, place: place, before: before, arrival: now, id: id)); if pictures.count > 12 { pictures.removeFirst() }
+    return id
+  }
+  mutating func ready(_ n: Int) { if let i = pictures.firstIndex(where: { $0.id == n }) { pictures[i].ready = true } }
+
+  /// Called once for every refresh. `rate` 0 makes no pictures, it only evens out the real ones.
+  mutating func glide(_ now: Double, upTo rate: Double) -> Step? {
+    let hz = (1 / refresh).rounded(), out = min(hz, rate > 0 ? rate : beats), every = max(1, Int((hz / out).rounded()))
+    var step = beats * Double(every) / hz; let quarter = (step * 4).rounded() / 4; if quarter > 0, abs(step - quarter) < step * 0.01 { step = quarter }
+    guard let newest = pictures.last(where: { $0.ready }) else { return nil }
+    if step != stride { stride = step; line = (line / step).rounded(.down) * step; history = []; rest = 0 }
+    wait -= 1; guard wait <= 0 || again else { return nil }
+    let ahead = pictures.filter { $0.ready && $0.place > line }.count
+    if newest.place - line > 8 || ahead > 4 { line = newest.place - step; history = []; rest = 0 } // a pause, a restart, or far behind: join the present
+    if newest.place < line + step - 1e-6 { // not there yet: this refresh keeps the old picture, the next one looks again
+      history = []; if again, let p = pictures.first(where: { $0.place >= shownAt - 1e-9 }) ?? pictures.last { again = false; return make(p, shownAt, now) }
+      return nil }
+    line += step; wait = every; again = false
+    // How long the picture had been waiting, in refreshes. If even the shortest wait of the last second or so was a whole one, the reserve is too big.
+    if let p = pictures.first(where: { $0.place >= line - 1e-9 }) { history.append(Int((now - p.arrival) / refresh - 0.6)) }
+    let enough = Int(hz / Double(every) * 1.4); if history.count > enough { history.removeFirst() }
+    if history.count == enough, rest == 0, let least = history.min(), least >= 1 {
+      if every > 1 { wait -= 1; history = history.map { $0 - 1 }; history.removeFirst(min(8, history.count)) } else { let n = Double(min(least, 2)); line += step * n; rest = -step * n; history = [] } }
+    rest -= rest.sign == .minus ? max(rest, -0.08 * step) : min(rest, 0.08 * step)
+    var y = max(shownAt, min(line + rest, newest.place))
+    if y - shownAt > 8 || shownAt < 0 { y = line }
+    if rate == 0 { // only real pictures, each at its place
+      guard let p = pictures.last(where: { $0.ready && $0.place <= y + 1e-6 }), p.place > shownAt + 1e-6 else { return nil }
+      shownAt = p.place; pictures.removeAll { $0.place < p.place }; return make(p, p.place, now) }
+    guard let p = pictures.first(where: { $0.place >= y - 1e-9 }) else { return nil }
+    shownAt = y; pictures.removeAll { $0.place < y - 1e-9 }
+    return make(p, y, now)
+  }
+  private func make(_ p: Picture, _ y: Double, _ now: Double) -> Step {
+    let t = p.place > p.before ? (y - p.before) / (p.place - p.before) : 1
+    return Step(content: p.content, t: t > 0.97 ? 1 : max(0.03, t), due: now, arrival: p.arrival)
+  }
 
   /// The picture for this refresh, or nil to leave the last one up.
   ///

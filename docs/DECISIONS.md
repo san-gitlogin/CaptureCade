@@ -173,3 +173,20 @@ the owner can choose the least delay.
 - `120 pictures a second`
 - `120 on a slow graphics chip`
 - `a game that skips a picture`
+
+## D-19 · 2026-12-25 · Glide: pictures are played like sound
+
+"I see few lags now", while playing. Recording every frame on the owner's Mac showed three causes.
+**1.** Changes under 2 % of the usual were taken for repeats: 261 real pictures lost in 45 s. This card repeats to the last bit, so any change counts.
+**2.** Waiting for a free buffer counted as "graphics chip too slow": filling switched itself off with the chip 15 % busy.
+**3.** The card runs at about 60.8 beside the console's 60. Once a second it repeats a frame, and once a second one is missing
+before it reaches us (the frame-duration settings do not change that; the frames' own times are counted, not measured).
+Showing pictures as they arrive cannot be even then. Now each gets its place on the console's timeline, and every refresh
+shows what belongs there. **Tried and dropped:** guessing which frame was lost and scheduling by it (no better for 30 fps games);
+steering the speed like the sound clock (even, but 30 ms more delay). **Measured** on the recorded GTA 6 times: stutters 3.7 % before,
+0.3 % now at 60, 0.8 % and 0.1 % at 120. On the real screen 1340 of 1343 pictures stayed exactly two refreshes.
+A fixed show time of 0.001 shows nothing at all; it has to be a moment that has just passed.
+
+- `real GTA 6 at`
+- `a slow scene after a fast one: no picture is taken for a repeat`
+- `a 30 fps game filled to 60 is evenly spaced`

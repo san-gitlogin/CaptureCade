@@ -40,10 +40,10 @@ final class Engine {
     let want = [w, h, deep ? 1 : 0, motion ? search : 0]; guard want != shape else { return }
     shape = want; index = 0; last = nil; let f = deep ? MTLPixelFormat.rgb10a2Unorm : .bgra8Unorm
     let k = max(1, Double(w) / Double(search)), sizes = (0..<4).map { (max(8, Int(Double(w) / k) >> $0), max(8, Int(Double(h) / k) >> $0)) }
-    frames = (0..<4).map { _ in Frame(texture(w, h, f, .renderTarget), motion ? sizes.map { texture($0.0, $0.1, .r8Unorm) } : []) }
+    frames = (0..<7).map { _ in Frame(texture(w, h, f, .renderTarget), motion ? sizes.map { texture($0.0, $0.1, .r8Unorm) } : []) }
     let cells = motion ? sizes.map { (($0.0 + 3) / 4, ($0.1 + 3) / 4) } : []
     raw = cells.map { texture($0.0, $0.1, .rgba16Float) }; clean = cells.dropFirst().map { texture($0.0, $0.1, .rgba16Float) }
-    flows = motion ? (0..<3).map { _ in (texture(cells[0].0, cells[0].1, .rgba16Float), device.makeBuffer(length: 16, options: .storageModeShared)!) } : []
+    flows = motion ? (0..<7).map { _ in (texture(cells[0].0, cells[0].1, .rgba16Float), device.makeBuffer(length: 16, options: .storageModeShared)!) } : []
   }
   private func plane(_ b: CVPixelBuffer, _ p: Int, _ f: MTLPixelFormat) -> CVMetalTexture? {
     var t: CVMetalTexture?; let planar = CVPixelBufferIsPlanar(b)

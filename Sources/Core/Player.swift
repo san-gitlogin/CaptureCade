@@ -19,6 +19,8 @@ final class Player: NSObject {
     var visible = true
     /// Fast screen and lowest delay: send each picture at its own moment instead of at the screen's ticks.
     var prompt = false
+    /// Plays at constant speed from a small reserve (`Pacer.glide`). Off: every picture goes out as soon as it can.
+    var steady = false
     /// Tests only: repeats the GPU work this many extra times, to stand in for a slower chip.
     var burden = 0
   }
@@ -40,29 +42,25 @@ final class Player: NSObject {
 
   /// Main thread: the first good frame of a run, and a change of picture size.
   var onFirst: ((Int) -> Void)?, onSize: ((Int, Int) -> Void)?
-  var lowDelay = true { didSet { sync() } }
   private var clock: CADisplayLink? // main thread
   private let room = DispatchSemaphore(value: 2), bell = DispatchSemaphore(value: 0)
   private let stage = NSLock() // the two ways of showing never draw at the same time
   // Capture thread only
-  private var run = 0, reference: [UInt8] = [], line = 0, seen = (0, 0, OSType(0)), typical = 0.0, lastNew = 0.0, darkFrames = 0, size = (0, 0)
+  private var run = 0, reference: [UInt8] = [], line = 0, seen = (0, 0, OSType(0)), recent: [Double] = [], exact = 0, lastNew = 0.0, darkFrames = 0, size = (0, 0)
   // Screen thread only
-  private var fitWanted: (Int, Int)?, fitSince = 0.0, dynamic = Engine.Dynamic.standard
+  private var fitWanted: (Int, Int)?, fitSince = 0.0, dynamic = Engine.Dynamic.standard, madeAt = -10.0 // `madeAt` under `stage`
 
   init(engine: Engine) {
     self.engine = engine; super.init()
     layer.device = engine.device; layer.pixelFormat = .bgra8Unorm; layer.framebufferOnly = false; layer.maximumDrawableCount = 2; layer.isOpaque = true
     layer.colorspace = CGColorSpace(name: CGColorSpace.sRGB) // consoles are made for screens, not for the BT.709 camera curve
-    sync()
-  }
-  private func sync() {
     #if os(macOS) || targetEnvironment(macCatalyst)
-    layer.displaySyncEnabled = !lowDelay
+    layer.displaySyncEnabled = false // the moment is chosen here, not by a queue
     #endif
   }
   /// A new run (another card, mode, or a restart): nothing learned from the old one applies. On the capture thread.
   private func startOver(_ r: Int) {
-    run = r; reference = []; lastNew = 0; typical = 0; darkFrames = 0; seen = (0, 0, 0); size = (0, 0); engine.fullRange = false; engine.forget()
+    run = r; reference = []; lastNew = 0; recent = []; exact = 0; darkFrames = 0; seen = (0, 0, 0); size = (0, 0); engine.fullRange = false; engine.forget()
     lock.withLock { pacer = Pacer(); last = nil; _signal = Signal() }
   }
 
@@ -81,9 +79,13 @@ final class Player: NSObject {
     if !rgb, !wide, !engine.fullRange { // black in TV range is 16; a picture that keeps going well below is computer range
       darkFrames = Double(r.outOfRange) > Double(r.luma) * 0.01 ? darkFrames + 1 : 0; if darkFrames > 20 { engine.fullRange = true }
     }
-    let changed = Double(r.changed), noise = max(16, typical * 0.02), same = !reference.isEmpty && changed <= noise
+    // Raw cards repeat a picture to the last bit: once that has been seen, any change is a new picture. Only a card that
+    // compresses never repeats exactly; there a repeat is small beside its neighbours, not beside some livelier scene before.
+    let changed = Double(r.changed); if !reference.isEmpty, changed == 0 { exact += 1 }
+    let noise = exact > 1 ? 0 : max(16, (recent.max() ?? 0) * 0.02), same = !reference.isEmpty && changed <= noise
+    recent.append(changed); if recent.count > 4 { recent.removeFirst() }
     if !same {
-      typical += (changed - typical) * 0.1; line = (line + 3) % every
+      line = (line + 3) % every
       let n = ((h - line + every - 1) / every) * bytes; if reference.count != n { reference = [UInt8](repeating: 0, count: n) }
       reference.withUnsafeMutableBufferPointer { _ = sc_keep(p, row, bytes, Int32(h), Int32(every), Int32(line), $0.baseAddress!) }
     }
@@ -107,10 +109,13 @@ final class Player: NSObject {
     guard room.wait(timeout: .now()) == .success else { note { $0.dropped += 1 }; engine.forget(); return }
     let (n, span) = lock.withLock { let s = pacer.span(gap); return (level == .plain ? 1 : pacer.pictures(for: s, upTo: Player.rate(set, level)), s) }
     // Keep the motion search warm while filling is likely, so the first pair after a repeat is ready.
-    let motion = set.rate > 0 && level < .plain && (n > 1 || warm)
+    let motion = set.rate > 0 && level < .plain && (n > 1 || warm || set.steady)
     guard let work = engine.queue.makeCommandBuffer(), let m = engine.take(b, into: work, fit: wanted, motion: motion, search: level == .full ? 960 : 640, colours: set.colours) else { room.signal(); note { $0.dropped += 1 }; return }
     if set.burden > 0 { engine.burn(set.burden, m, in: work) }
     work.addCompletedHandler { [weak self] c in guard let self else { return }; self.room.signal(); self.note { $0.gpu += c.gpuEndTime - c.gpuStartTime } }
+    if set.steady { // ready when the graphics chip really is, however fast that chip may be
+      let n = lock.withLock { report.new += 1; return pacer.arrive(m, at: now) }
+      work.addCompletedHandler { [weak self] _ in self?.lock.withLock { self?.pacer.ready(n) } }; work.commit(); return }
     work.commit()
     lock.withLock { report.new += 1; pacer.add(m, at: now, gap: span, count: m.flow == nil ? 1 : n) }
     bell.signal()
@@ -138,35 +143,42 @@ final class Player: NSObject {
       let left = next - CACurrentMediaTime()
       if left > 0.002 { _ = bell.wait(timeout: .now() + left - 0.0012); continue }
       if left > 0 { Player.sleep(left) }
-      autoreleasepool { let now = CACurrentMediaTime(); draw(now, deadline: now + 0.012) { $0.due(now) } }
+      autoreleasepool { let now = CACurrentMediaTime(); draw(now, deadline: now + 0.012) { p, _, _ in p.due(now) } }
     }
   }
   private static func sleep(_ s: Double) { mach_wait_until(mach_absolute_time() + UInt64(s * 1e9 * Double(base.denom) / Double(base.numer))) }
   /// Repaints the last picture, for a resized window or a changed setting while the game stands still.
-  func redraw() { lock.withLock { if let last { pacer.add(last.0, at: CACurrentMediaTime(), gap: 0, count: 1) } }; bell.signal() }
+  func redraw() { lock.withLock { if _settings.steady { pacer.repaint() } else if let last { pacer.add(last.0, at: CACurrentMediaTime(), gap: 0, count: 1) } }; bell.signal() }
 
   /// Waits until just before the refresh and only then chooses the picture, so the newest one still makes it. The time
   /// kept in hand follows how long the graphics work really takes.
   @objc func tick(_ c: CADisplayLink) {
     // In prompt mode this clock draws nothing, but it must run: without someone asking for 120, ProMotion drops the
     // screen to 60 and every picture waits twice as long.
-    let d = c.targetTimestamp - c.timestamp, prompt: Bool = lock.withLock { if d > 0.004, d < 0.05 { pacer.refresh += (d - pacer.refresh) * 0.1 }; return _settings.prompt }; if prompt { return }
+    let d = c.targetTimestamp - c.timestamp, prompt: Bool = lock.withLock { if d > 0.004, d < 0.05 { pacer.refresh += (d - pacer.refresh) * 0.1 }; return _settings.prompt }
+    if lock.withLock({ _settings.steady }) { steady(c); return }; if prompt { return }
     let need = 0.0035 + 1.5 * lock.withLock { drawTime }, spare = c.targetTimestamp - need - CACurrentMediaTime()
     if spare > 0.0004 { Player.sleep(spare) }
     autoreleasepool { refresh(c) }
   }
+  /// Always the same moment within a refresh: what is even here is even on the glass. Late in it, because the way to the
+  /// glass ends at a fixed point: measured on a real game, 17 ms from here against 25 from the start of the refresh.
+  private func steady(_ c: CADisplayLink) {
+    let wait = c.timestamp + 0.72 * lock.withLock { pacer.refresh } - CACurrentMediaTime(); if wait > 0.0002, wait < 0.02 { Player.sleep(wait) }
+    autoreleasepool { let now = CACurrentMediaTime(); draw(now, deadline: now + 0.012) { p, s, l in p.glide(now, upTo: l == .plain ? 0 : Player.rate(s, l)) } }
+  }
   private static let base: mach_timebase_info = { var b = mach_timebase_info(); mach_timebase_info(&b); return b }()
   private var drawTime = 0.002 // under `lock`
   private func refresh(_ c: CADisplayLink) {
-    let now = CACurrentMediaTime(); draw(now, deadline: c.targetTimestamp + 0.004) { $0.tick(now, refreshAt: c.targetTimestamp) }
+    let now = CACurrentMediaTime(); draw(now, deadline: c.targetTimestamp + 0.004) { p, _, _ in p.tick(now, refreshAt: c.targetTimestamp) }
   }
-  private func draw(_ now: Double, deadline: Double, _ choose: (inout Pacer<Engine.Motion>) -> Pacer<Engine.Motion>.Step?) { stage.lock(); defer { stage.unlock() }
+  private func draw(_ now: Double, deadline: Double, _ choose: (inout Pacer<Engine.Motion>, Settings, Governor.Level) -> Pacer<Engine.Motion>.Step?) { stage.lock(); defer { stage.unlock() }
     let size = layer.drawableSize
     let (step, set, ratio, best, level): (Pacer<Engine.Motion>.Step?, Settings, Double, Bool, Governor.Level) = lock.withLock {
       let ratio = _signal.ratio
       // Follow the window size once it has stopped changing; every change restarts the motion history.
       let s = min(size.width / ratio, size.height), want = (Int(s * ratio), Int(s)); if fitWanted?.0 != want.0 { fitWanted = want; fitSince = now } else if now - fitSince > 0.3 { fit = want }
-      return (choose(&pacer), _settings, ratio, _settings.metalFX && governor.level < .lightScaling, governor.level)
+      return (choose(&pacer, _settings, governor.level), _settings, ratio, _settings.metalFX && governor.level < .lightScaling, governor.level)
     }
     guard let step, size.width >= 16, size.height >= 16 else { return }
     use(step.content.dynamic)
@@ -177,13 +189,14 @@ final class Player: NSObject {
     engine.show(t, on: d.texture, in: cb, shape: ratio, best: best)
     d.addPresentedHandler { [weak self] x in guard x.presentedTime > 0 else { return }
       self?.note { $0.shown.append(x.presentedTime); if made { $0.made += 1 } else { $0.delay.append((x.presentedTime - step.arrival) * 1e3) } } }
-    let began = now
+    // Waiting for a free buffer is the screen's pace, not a slow chip: the clock for the governor starts after it.
+    let began = CACurrentMediaTime(), deadline = max(deadline, began + 0.012)
     cb.addCompletedHandler { [weak self] c in guard let self else { return }; let g = c.gpuEndTime - c.gpuStartTime, missed = c.gpuEndTime > deadline
       self.lock.withLock { self.drawTime += (min(0.012, c.gpuEndTime - began) - self.drawTime) * 0.05; self.report.gpu += g; if missed { self.report.late += 1 }; self.governor.finished(at: c.gpuEndTime, gpu: g, missed: missed) } }
     // A made picture takes 3 to 5 ms of graphics work, a real one 1. Shown the moment each is ready, every refresh of a 120 Hz
-    // screen filled, they alternate long, short, long. Any show time at all, even one that has passed, makes macOS place
-    // them on whole refreshes instead: perfectly even. At 60 there is room to spare, and the quickest way stays.
-    if set.prompt, Player.rate(set, level) > 60 { cb.present(d, atTime: max(0.001, step.due - 0.0125)) } else { cb.present(d) }
+    // screen filled, they alternate long, short, long. A show time that has just passed makes macOS place
+    // them on whole refreshes instead: perfectly even. A game that needs no made pictures keeps the quickest way.
+    if made { madeAt = now }; if set.steady || (set.prompt && now - madeAt < 1) { cb.present(d, atTime: now - 0.0125) } else { cb.present(d) }
     cb.commit()
   }
   /// HDR signals go to the screen as HDR; the system fits them to what the display can do.
