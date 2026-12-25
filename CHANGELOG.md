@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.2
+
+- The stream window shows the same colours as the player's game. It was paler before.
+- A camera pulled very flat in a small window ended the app. It no longer does, and no camera can become too small to find again.
+- Closing the game window ends everything. With a stream or camera window open, sound and cameras used to run on.
+- Hiding the app no longer freezes the stream, and the stream window cannot be minimised by mistake. It is never under 720 lines, and the panel says what viewers get.
+- `F` always means the game, also after a click on the stream window. "Only for Viewers" stays in the menu without a camera.
+- With a console picture that is not 16:9, cameras keep their exact place when the app is opened again.
+- One damaged entry in the settings no longer costs all cameras. The Adjust panel closes when its camera is removed.
+- Tests: thousands of random streamer's lives, checked after every action; a written plan of every situation; `--unseen` for testing while someone plays.
+
 ## 0.9.1
 
 - Only for viewers: a layout with cameras beside the game also made the player's own game smaller. It now always fills the window.

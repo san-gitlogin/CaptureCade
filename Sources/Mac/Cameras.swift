@@ -32,7 +32,9 @@ final class Helper: NSObject, CameraNews {
 }
 
 final class LiveFeed: Feed {
-  let id: String; private let shower = Shower(), tell: (Cameras.State) -> Void; private(set) var ratio = 16.0 / 9; private(set) var count = 0; private var size = (0, 0), falls = 0, wanted = false
+  let id: String; private let shower = Shower(), tell: (Cameras.State) -> Void; private(set) var ratio = 16.0 / 9; private var size = (0, 0), falls = 0, wanted = false // main thread, except `size`
+  /// Written where the helper's pictures arrive, read by the main thread.
+  private let lock = NSLock(); private var seen = (count: 0, bright: -1, black: false)
   var layer: CALayer { shower.layer }
   init(id: String, tell: @escaping (Cameras.State) -> Void) { self.id = id; self.tell = tell }
   private var begun = false
@@ -40,29 +42,28 @@ final class LiveFeed: Feed {
   func stop() { wanted = false; Helper.shared.end(self) }
   func said(_ s: String) { guard wanted else { return }; if s == "on" { return } // only a picture proves that
     tell( s == "gone" ? .gone : s == "denied" ? .denied : .trouble) }
+  var delivered: (count: Int, black: Bool) { lock.withLock { (seen.count, seen.black) } }
   /// The helper is gone. Once or twice it is simply started again.
-  var delivered: (count: Int, black: Bool) { (count, black) }
   func lost() { guard wanted else { return }; tell(.trouble); falls += 1; guard falls < 4 else { return }; DispatchQueue.main.asyncAfter(deadline: .now() + Double(falls)) { [weak self] in guard let self, self.wanted else { return }; self.start() } }
   /// For the log, as numbers only: how bright the last picture was, and what the system layer says.
-  var health: String { let l = shower.layer; return "\(count) pictures, brightness \(bright), layer \(l.status == .failed ? "FAILED \(l.error?.localizedDescription ?? "")" : l.status == .rendering ? "rendering" : "unknown")\(l.isHidden ? " HIDDEN" : "")\(l.superlayer == nil ? " NOWHERE" : "") \(Int(l.frame.width))x\(Int(l.frame.height))" }
-  private(set) var bright = -1, black = false
+  var health: String { let l = shower.layer, n = lock.withLock { seen }; return "\(n.count) pictures, brightness \(n.bright), layer \(l.status == .failed ? "FAILED \(l.error?.localizedDescription ?? "")" : l.status == .rendering ? "rendering" : "unknown")\(l.isHidden ? " HIDDEN" : "")\(l.superlayer == nil ? " NOWHERE" : "") \(Int(l.frame.width))x\(Int(l.frame.height))" }
   func picture(_ s: IOSurface) {
-    if count % 30 == 0 { s.lock(options: .readOnly, seed: nil); let p = s.baseAddressOfPlane(at: 0).assumingMemoryBound(to: UInt8.self), r = s.bytesPerRowOfPlane(at: 0); var t = 0, n = 0, lit = 0; for y in stride(from: 8, to: s.heightOfPlane(at: 0), by: 40) { for x in stride(from: 8, to: s.widthOfPlane(at: 0), by: 40) { let v = Int(p[y * r + x]); t += v; if v > 22 { lit += 1 }; n += 1 } }; bright = t / max(1, n); black = lit * 40 < n /* a paused iPhone may still write a word or two */; s.unlock(options: .readOnly, seed: nil) }
+    let count = lock.withLock { seen.count }; if count % 30 == 0 { s.lock(options: .readOnly, seed: nil); let p = s.baseAddressOfPlane(at: 0).assumingMemoryBound(to: UInt8.self), r = s.bytesPerRowOfPlane(at: 0); var t = 0, n = 0, lit = 0; for y in stride(from: 8, to: s.heightOfPlane(at: 0), by: 40) { for x in stride(from: 8, to: s.widthOfPlane(at: 0), by: 40) { let v = Int(p[y * r + x]); t += v; if v > 22 { lit += 1 }; n += 1 } }; lock.withLock { seen.bright = t / max(1, n); seen.black = lit * 40 < n } /* a paused iPhone may still write a word or two */; s.unlock(options: .readOnly, seed: nil) }
     var u: Unmanaged<CVPixelBuffer>?; CVPixelBufferCreateWithIOSurface(nil, unsafeBitCast(s, to: IOSurfaceRef.self), nil, &u); guard let b = u?.takeRetainedValue() else { return }
     CVBufferSetAttachment(b, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate); CVBufferSetAttachment(b, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate); CVBufferSetAttachment(b, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
-    count += 1; if count % 300 == 0 { falls = 0 }; shower.show(b); let z = (s.width, s.height); if z != size, z.1 > 0 { size = z; DispatchQueue.main.async { self.ratio = Double(z.0) / Double(z.1); self.tell(.on) } } } // an iPhone turned upright changes shape
+    lock.withLock { seen.count += 1 }; if count % 300 == 299 { DispatchQueue.main.async { self.falls = 0 } }; shower.show(b); let z = (s.width, s.height); if z != size, z.1 > 0 { size = z; DispatchQueue.main.async { self.ratio = Double(z.0) / Double(z.1); self.tell(.on) } } } // an iPhone turned upright changes shape
 }
 
 /// For tests: thirty pictures a second through the same kind of system layer, and no real camera is ever touched.
 final class PretendFeed: Feed {
   private let shower = Shower(), q = DispatchQueue(label: "pretend camera"); private var timer: DispatchSourceTimer?, frames: [CVPixelBuffer] = [], hue: Int; private let tell: (Cameras.State) -> Void
-  let ratio = 16.0 / 9; var layer: CALayer { shower.layer }; private(set) var shownCount = 0
+  let ratio = 16.0 / 9; var layer: CALayer { shower.layer }; private let lock = NSLock(); private var count_ = 0; private var shownCount: Int { lock.withLock { count_ } }
   /// Tests play a camera that goes black or falls silent.
   static var act: [Int: (count: Int?, black: Bool)] = [:]
   var delivered: (count: Int, black: Bool) { let a = PretendFeed.act[hue]; return (a?.count ?? shownCount, a?.black ?? false) }
   init(_ n: Int, tell: @escaping (Cameras.State) -> Void) { hue = n; self.tell = tell }
   /// A head and shoulders swaying a little.
-  private static func draw(_ k: Int, _ hue: Int) -> CVPixelBuffer {
+  @inline(never) private static func draw(_ k: Int, _ hue: Int) -> CVPixelBuffer {
     var made: CVPixelBuffer?; let o: [CFString: Any] = [kCVPixelBufferIOSurfacePropertiesKey: [String: Any]()]
     CVPixelBufferCreate(nil, 1280, 720, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, o as CFDictionary, &made); let b = made!; CVPixelBufferLockBaseAddress(b, []); defer { CVPixelBufferUnlockBaseAddress(b, []) }
     let y = CVPixelBufferGetBaseAddressOfPlane(b, 0)!, row = CVPixelBufferGetBytesPerRowOfPlane(b, 0), c = CVPixelBufferGetBaseAddressOfPlane(b, 1)!, crow = CVPixelBufferGetBytesPerRowOfPlane(b, 1), at: Int = 12 * abs(k - 7)
@@ -74,7 +75,7 @@ final class PretendFeed: Feed {
   func start() { tell(.starting); q.async { [self] in
     if frames.isEmpty { for k in 0..<15 { frames.append(PretendFeed.draw(k, hue)) } }
     let t = DispatchSource.makeTimerSource(queue: q); var k = 0; t.schedule(deadline: .now(), repeating: 1.0 / 30, leeway: .milliseconds(2))
-    t.setEventHandler { [self] in shower.show(frames[k % 15]); k += 1; shownCount = k }
+    t.setEventHandler { [self] in shower.show(frames[k % 15]); k += 1; lock.withLock { count_ = k } }
     t.resume(); timer = t; DispatchQueue.main.async { self.tell(.on) } } }
   func stop() { q.async { [self] in timer?.cancel(); timer = nil } }
 }
@@ -94,12 +95,16 @@ final class Cameras: ObservableObject {
   /// The cameras are in the stream's window and the player's game stays clean.
   @Published var viewersOnly = false { didSet { if viewersOnly != oldValue { store?.set(viewersOnly, forKey: "viewersOnly"); moveOut(viewersOnly) } } }
   var moveOut: (Bool) -> Void = { _ in }
+  /// The pixels a streaming app gets from the stream's window.
+  @Published var streamSize: (Int, Int)?
   func snap(_ s: Layout.Split) { split = s; shown = true; keepSplit(); changed() }
   func divide(_ v: Double, done: Bool) { share = v; if done { keepSplit() }; changed() }
   private func keepSplit() { store?.set(split.rawValue, forKey: "cameraSplit"); store?.set(share, forKey: "cameraShare") }
   func nextSplit() { let a = Layout.Split.allCases.filter { $0 != .sides || looks.filter { !$0.hidden && !$0.apart }.count > 1 }; snap(a[((a.firstIndex(of: split) ?? -1) + 1) % a.count]) }
   @Published var shown = true { didSet { if shown != oldValue { sync() } } }
   private(set) var feeds: [String: Feed] = [:]
+  /// False in tests: then nothing asks for permission, writes the log or listens to the Mac's own devices.
+  private let real: Bool
   private let store: UserDefaults?, devices: () -> [Card], make: (String, @escaping (State) -> Void) -> Feed
   var game: () -> String? = { nil }, ratio: () -> Double = { 16.0 / 9 }
   /// Devices given to a camera must not be opened as the game.
@@ -109,10 +114,12 @@ final class Cameras: ObservableObject {
   var adjust: (String) -> Void = { _ in }
 
   init(store: UserDefaults?, devices: @escaping () -> [Card], make: ((String, @escaping (State) -> Void) -> Feed)? = nil) {
-    self.store = store; self.devices = devices; self.make = make ?? { LiveFeed(id: $0, tell: $1) }
-    if let d = store?.data(forKey: "cameras"), let l = try? JSONDecoder().decode([CameraLook].self, from: d) { looks = Array(l.prefix(Layout.most)) }
+    self.store = store; real = store != nil && make == nil; self.devices = devices; self.make = make ?? { LiveFeed(id: $0, tell: $1) }
+    if let d = store?.data(forKey: "cameras"), let l = try? JSONDecoder().decode([Maybe].self, from: d) { for c in l.compactMap(\.look) where looks.count < Layout.most && look(c.id) == nil { looks.append(c) } }
     if let s = store?.string(forKey: "cameraSplit").flatMap(Layout.Split.init) { split = s }; viewersOnly = store?.bool(forKey: "viewersOnly") ?? false; if let v = store?.object(forKey: "cameraShare") as? Double { share = v }
   }
+  /// One damaged entry must not cost the others.
+  private struct Maybe: Decodable { let look: CameraLook?; init(from d: Decoder) throws { look = try? CameraLook(from: d) } }
   /// Every camera this Mac knows: built in, an iPhone, a webcam, a capture card. Only lists them; none is opened.
   static let finder = AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInWideAngleCamera, .continuityCamera, .external], mediaType: .video, position: .unspecified)
   static func connected() -> [Card] {
@@ -120,36 +127,40 @@ final class Cameras: ObservableObject {
       let (v, p) = Card.ids(from: d.modelID); var c = Card(id: d.uniqueID, name: d.localizedName, vendor: v, product: p); c.isPhoneOrBuiltIn = d.isContinuityCamera || d.manufacturer == "Apple Inc." || d.deviceType == .builtInWideAngleCamera; c.isVirtual = d.transportType == 0x76697274; return c } }
   func begin() { reserve(Set(looks.map(\.id))); refresh(); sync()
     let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.watch() }; RunLoop.main.add(t, forMode: .common); timer = t
-    if store != nil { eyes = Cameras.finder.observe(\.devices) { [weak self] _, _ in DispatchQueue.main.async { self?.refresh() } } } } // an iPhone that comes near announces itself
+    if real { eyes = Cameras.finder.observe(\.devices) { [weak self] _, _ in DispatchQueue.main.async { self?.refresh() } } } } // an iPhone that comes near announces itself
+  func end() { timer?.invalidate(); timer = nil; eyes = nil; for id in feeds.keys { halt(id) } }
   private var timer: Timer?, eyes: NSKeyValueObservation?, watches: [String: CameraWatch] = [:], ticks = 0
   /// Once a second: is what we say about each camera still true?
   func watch() {
-    ticks += 1; if store != nil, ticks % 5 == 0, !looks.isEmpty { refresh() } // an iPhone can be set to pause without a word
+    ticks += 1; if real, ticks % 5 == 0, !looks.isEmpty { refresh() } // an iPhone can be set to pause without a word
     for (id, f) in feeds { var w = watches[id] ?? CameraWatch(); let d = f.delivered, again = w.second(pictures: d.count, black: d.black); watches[id] = w
       let now = states[id] ?? .starting; guard now != .gone, now != .denied else { continue }
       let s: State = w.verdict == .silent ? .trouble : w.verdict == .black ? .black : d.count > 0 ? .on : now; if s != now, !(now == .starting && s == .trouble && d.count == 0 && !again) { become(id, s) }
       if again { f.stop(); f.start() } }
     for id in watches.keys where feeds[id] == nil { watches[id] = nil } }
-  private func become(_ id: String, _ s: State) { states[id] = s; if store != nil { Log.write("camera \((looks.firstIndex { $0.id == id } ?? -1) + 1): \(s.word)") }; changed() }
+  private func become(_ id: String, _ s: State) { states[id] = s; if real { Log.write("camera \((looks.firstIndex { $0.id == id } ?? -1) + 1): \(s.word)") }; changed() }
   /// Something was plugged in or out.
   func refresh() {
     let all = devices(), here = Set(all.map(\.id)); let f = Layout.offered(all, game: game(), used: Set(looks.map(\.id))); if f != free { free = f }
-    for c in looks where !c.hidden { let s = states[c.id]; if !here.contains(c.id), s != .gone, s != .denied { feeds.removeValue(forKey: c.id)?.stop(); states[c.id] = .gone; changed() } else if here.contains(c.id), s == .gone { states[c.id] = nil; sync() } }
+    for c in looks where !c.hidden { let s = states[c.id]; if !here.contains(c.id), s != .gone, s != .denied { halt(c.id); states[c.id] = .gone; changed() } else if here.contains(c.id), s == .gone { states[c.id] = nil; sync() } }
   }
   /// Starts what should run and stops what should not. A hidden camera is off, its light too.
   private func sync() {
     for c in looks { let want = shown && !c.hidden
       if want, feeds[c.id] == nil, states[c.id] != .gone, states[c.id] != .denied {
-        let f = make(c.id) { [weak self] s in guard let self, self.feeds[c.id] != nil || s != .on else { return }; if self.states[c.id] != s { self.states[c.id] = s; if self.store != nil { Log.write("camera \((self.looks.firstIndex { $0.id == c.id } ?? -1) + 1): \(s.word)") } }; self.changed() }; feeds[c.id] = f; f.start()
-      } else if !want { feeds.removeValue(forKey: c.id)?.stop(); if states[c.id] != .off { states[c.id] = .off } } }
-    for id in feeds.keys where !looks.contains(where: { $0.id == id }) { feeds.removeValue(forKey: id)?.stop(); states[id] = nil }
+        turn += 1; let mine = turn; turns[c.id] = mine // what a stopped one still says no longer counts
+        let f = make(c.id) { [weak self] s in guard let self, self.turns[c.id] == mine else { return }; if self.states[c.id] != s { self.states[c.id] = s; if self.real { Log.write("camera \((self.looks.firstIndex { $0.id == c.id } ?? -1) + 1): \(s.word)") } }; self.changed() }; feeds[c.id] = f; f.start()
+      } else if !want { halt(c.id); if states[c.id] != .off { states[c.id] = .off } } }
+    for id in feeds.keys where !looks.contains(where: { $0.id == id }) { halt(id); states[id] = nil }
     changed() }
+  private var turn = 0, turns: [String: Int] = [:]
+  private func halt(_ id: String) { turns[id] = nil; feeds.removeValue(forKey: id)?.stop() }
   private func keep() { if let store, let d = try? JSONEncoder().encode(looks) { store.set(d, forKey: "cameras") } }
 
   func add(_ d: Card) {
     guard looks.count < Layout.most, !looks.contains(where: { $0.id == d.id }) else { return }
     func go() { shown = true; looks.append(Layout.welcome(CameraLook(id: d.id, name: d.name), among: looks, ratio: ratio())); reserve(Set(looks.map(\.id))); states[d.id] = nil; keep(); refresh(); sync(); Log.write("camera added, \(looks.count) now") }
-    if store == nil { go(); return } // tests
+    if !real { go(); return }
     switch AVCaptureDevice.authorizationStatus(for: .video) { case .authorized: go()
       case .notDetermined: AVCaptureDevice.requestAccess(for: .video) { ok in DispatchQueue.main.async { if ok { go() } } }
       default: go(); states[d.id] = .denied; changed() } }
@@ -200,9 +211,14 @@ final class Cameras: ObservableObject {
   func menu() -> NSMenu {
     let m = NSMenu(); m.autoenablesItems = false; refresh(); let a = NSMenuItem(title: "Add Camera", action: nil, keyEquivalent: ""); a.submenu = addMenu(); m.addItem(a)
     if !looks.isEmpty { m.addItem(.separator()); for c in looks.reversed() { let i = NSMenuItem(title: c.name, action: nil, keyEquivalent: ""); i.submenu = menu(for: c.id); i.state = c.hidden ? .off : .on; m.addItem(i) }; m.addItem(.separator())
-      m.addItem(layouts()); m.addItem(sub("Arrange Over the Game", Layout.Style.allCases.map { s in Choice(s.name) { [self] in arrange(s) } })); m.addItem(Choice("Only for Viewers", on: viewersOnly) { [self] in viewersOnly.toggle() }); m.addItem(Choice("Show Cameras", on: shown, key: "c") { [self] in shown.toggle() }) }
+      m.addItem(layouts()); m.addItem(sub("Arrange Over the Game", Layout.Style.allCases.map { s in Choice(s.name) { [self] in arrange(s) } })); m.addItem(Choice("Show Cameras", on: shown, key: "c") { [self] in shown.toggle() }) }
+    m.addItem(.separator()); m.addItem(Choice("Only for Viewers", on: viewersOnly) { [self] in viewersOnly.toggle() }) // also without a camera: a clean picture for the stream, and the way back
     return m }
 }
+
+/// Core Graphics ends the whole app when a corner is rounder than its rectangle allows, and a camera can be pulled very flat.
+extension CGPath { static func soft(_ r: CGRect, _ c: CGFloat) -> CGPath { let k = max(0, min(c, r.width / 2 - 0.01, r.height / 2 - 0.01)); return r.width > 0 && r.height > 0 ? CGPath(roundedRect: r, cornerWidth: k, cornerHeight: k, transform: nil) : CGPath(rect: r.standardized, transform: nil) } }
+extension CGMutablePath { func addSoft(_ r: CGRect, _ c: CGFloat) { addPath(CGPath.soft(r, c)) } }
 
 /// One camera on the screen: the picture in its shape, a frame, a shadow, and words when there is no picture.
 final class Tile: NSView {
@@ -223,8 +239,8 @@ final class Tile: NSView {
     let s = cameras.states[id] ?? .starting; word.isHidden = s == .on; if s != .on { word.string = "\(look.name)\n\(s.word)"; word.fontSize = max(9, min(15, side * 0.09)); let h = word.fontSize * 3.2; word.frame = CGRect(x: 6, y: (b.height - h) / 2, width: max(0, b.width - 12), height: h) }
     let soft = whole ? 0 : look.soft, fade = side * 0.26 * soft; if fade > 1 { let all = look.shape == .circle && !cell, m = Tile.fog(round: round + fade * 0.4, fade: fade, circle: all, sides: all ? 15 : look.sides); fog.contents = m.0; fog.contentsCenter = m.1; fog.contentsScale = 1; fog.frame = b; clip.mask = fog; clip.cornerRadius = look.sides == 15 || all ? 0 : round } else { clip.mask = nil }
     rim.frame = b; rim.cornerRadius = round; rim.borderWidth = whole || fade > 1 || look.edge == .none ? 0 : max(1.5, side * 0.018); rim.borderColor = [.white: NSColor.white, .black: .black, .amber: NSColor(srgbRed: 1, green: 0.72, blue: 0.30, alpha: 1)][look.edge]?.cgColor
-    layer!.shadowOpacity = look.shadow && !whole && !cell && fade <= 1 && look.width < 0.99 ? 0.45 : 0; layer!.shadowRadius = max(4, side * 0.05); layer!.shadowOffset = CGSize(width: 0, height: side * 0.02); layer!.shadowPath = CGPath(roundedRect: b, cornerWidth: min(round, side / 2), cornerHeight: min(round, side / 2), transform: nil)
-    handles.isHidden = !active || whole || cell || look.locked; let p = CGMutablePath(); for q in Tile.corners(b) { p.addEllipse(in: CGRect(x: q.1.x - 5, y: q.1.y - 5, width: 10, height: 10)) }; if look.shape != .circle { for q in Tile.edges(b) { let up = q.0 == .left || q.0 == .right, l = min(28, side * 0.3); p.addRoundedRect(in: up ? CGRect(x: q.1.x - 3, y: q.1.y - l / 2, width: 6, height: l) : CGRect(x: q.1.x - l / 2, y: q.1.y - 3, width: l, height: 6), cornerWidth: 3, cornerHeight: 3) } }; handles.path = p
+    layer!.shadowOpacity = look.shadow && !whole && !cell && fade <= 1 && look.width < 0.99 ? 0.45 : 0; layer!.shadowRadius = max(4, side * 0.05); layer!.shadowOffset = CGSize(width: 0, height: side * 0.02); layer!.shadowPath = CGPath.soft(b, round)
+    handles.isHidden = !active || whole || cell || look.locked; let p = CGMutablePath(); for q in Tile.corners(b) { p.addEllipse(in: CGRect(x: q.1.x - 5, y: q.1.y - 5, width: 10, height: 10)) }; if look.shape != .circle { for q in Tile.edges(b) { let up = q.0 == .left || q.0 == .right, l = min(28, side * 0.3); p.addSoft(up ? CGRect(x: q.1.x - 3, y: q.1.y - l / 2, width: 6, height: l) : CGRect(x: q.1.x - l / 2, y: q.1.y - 3, width: l, height: 6), 3) } }; handles.path = p
     hand.isHidden = !active || whole || look.locked || side < 60 || !slides; hand.frame = Tile.handle(b) }
   /// Is there more of the camera's picture than its place shows?
   var slides: Bool { guard let f = cameras.feeds[id] else { return false }; let s = Layout.cover(bounds.size, ratio: f.ratio, zoom: look.zoom); return s.width - bounds.width > 2 || s.height - bounds.height > 2 }
@@ -248,6 +264,8 @@ final class Stage: NSView {
   private var tiles: [String: Tile] = [:], windows: [String: Apart] = [:], guides = CAShapeLayer(), selected: String?, quiet: DispatchWorkItem?
   /// Tells the player which part of the window is the game's.
   var area: (CGRect) -> Void = { _ in }
+  /// Puts a camera's own window on the screen. Tests keep them off it.
+  static var open: (NSWindow) -> Void = { $0.orderFront(nil) }
   private let zone = CAShapeLayer(); private var plan = Layout.Plan(game: .zero, cells: [], bars: []), wish: Layout.Split?
   private enum Pull { case move, size(Layout.Handle), pan, bar }; private var pull: (Pull, CameraLook, NSPoint)?
   init(_ c: Cameras) { cameras = c; super.init(frame: .zero); wantsLayer = true; layer = CALayer(); guides.strokeColor = NSColor(srgbRed: 1, green: 0.72, blue: 0.30, alpha: 0.9).cgColor; guides.lineWidth = 1; guides.zPosition = 50; layer!.addSublayer(guides); zone.fillColor = NSColor(srgbRed: 1, green: 0.72, blue: 0.30, alpha: 0.28).cgColor; zone.strokeColor = NSColor(srgbRed: 1, green: 0.72, blue: 0.30, alpha: 0.95).cgColor; zone.lineWidth = 2; zone.zPosition = 49; layer!.addSublayer(zone); c.changed = { [weak self] in self?.refresh() }; setAccessibilityElement(false) }
@@ -263,8 +281,8 @@ final class Stage: NSView {
     for (id, w) in windows where !live.contains(where: { $0.id == id && $0.apart }) { windows[id] = nil; w.leave() }
     plan = Layout.plan(cameras.split, cameras: here.count, share: cameras.share, in: bounds); let fixed = !plan.cells.isEmpty, order = fixed ? cameras.looks.filter { c in here.contains { $0.id == c.id } }.sorted { $0.id < $1.id }.map(\.id) : [] // a side keeps its order whichever camera is in front
     if bounds.width > 1, bounds.height > 1 { let g = plan.game; area(fixed ? CGRect(x: g.minX / bounds.width, y: g.minY / bounds.height, width: g.width / bounds.width, height: g.height / bounds.height) : CGRect(x: 0, y: 0, width: 1, height: 1)) }
-    for (i, c) in here.enumerated() { let t = tiles[c.id] ?? { let t = Tile(c, cameras); t.setAccessibilityElement(true); t.setAccessibilityRole(.image); addSubview(t); tiles[c.id] = t; return t }(); t.look = c; t.cell = fixed; t.frame = fixed ? plan.cells[order.firstIndex(of: c.id) ?? 0] : Layout.frame(c, in: picture); t.layer?.zPosition = CGFloat(i); t.active = selected == c.id; t.setAccessibilityLabel("Camera \(c.name)"); t.arrange() }
-    for c in live where c.apart { if let w = windows[c.id] { w.tile.look = c; w.tile.arrange() } else { let w = Apart(c, cameras); windows[c.id] = w; w.orderFront(nil) } }
+    for (i, c) in here.enumerated() { let t = tiles[c.id] ?? { let t = Tile(c, cameras); t.setAccessibilityElement(true); t.setAccessibilityRole(.image); addSubview(t); tiles[c.id] = t; return t }(); t.look = c; t.cell = fixed; t.frame = fixed ? plan.cells[order.firstIndex(of: c.id) ?? 0] : Layout.frame(Layout.kept(c, ratio: ratio()), in: picture) /* a wider game leaves less height: moved in for now, its own place is not forgotten */; t.layer?.zPosition = CGFloat(i); t.active = selected == c.id; t.setAccessibilityLabel("Camera \(c.name)"); t.arrange() }
+    for c in live where c.apart { if let w = windows[c.id] { w.tile.look = c; w.tile.arrange() } else { let w = Apart(c, cameras); windows[c.id] = w; Stage.open(w) } }
   }
   private func tile(at p: NSPoint) -> (Tile, Pull)? {
     for c in cameras.looks.reversed() { guard let t = tiles[c.id] else { continue }
@@ -311,11 +329,14 @@ final class Stage: NSView {
     let d: CGSize; switch e.keyCode { case 123: d = CGSize(width: -s, height: 0); case 124: d = CGSize(width: s, height: 0); case 125: d = CGSize(width: 0, height: s); case 126: d = CGSize(width: 0, height: -s); case 53: select(nil); return; default: super.keyDown(with: e); return }
     cameras.set(Layout.moved(c, by: d, in: picture, reach: 0).0); select(id) }
   /// Lights up the place the camera would snap to.
-  private func mark(_ s: Layout.Split?) { CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }; let n = max(1, tiles.count); zone.path = s.map { s in let p = CGMutablePath(); for c in Layout.plan(s, cameras: n, share: cameras.share, in: bounds).cells { p.addRoundedRect(in: c, cornerWidth: 12, cornerHeight: 12) }; return p } }
+  private func mark(_ s: Layout.Split?) { CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }; let n = max(1, tiles.count); zone.path = s.map { s in let p = CGMutablePath(); for c in Layout.plan(s, cameras: n, share: cameras.share, in: bounds).cells { p.addSoft(c, 12) }; return p } }
   var placed: Layout.Plan { plan }
   private func draw(_ g: [Layout.Guide], _ p: CGRect) { CATransaction.begin(); CATransaction.setDisableActions(true); let l = CGMutablePath(); for x in g { if x.upright { let v = p.minX + x.at * p.width; l.move(to: CGPoint(x: v, y: p.minY)); l.addLine(to: CGPoint(x: v, y: p.maxY)) } else { let v = p.minY + x.at * p.height; l.move(to: CGPoint(x: p.minX, y: v)); l.addLine(to: CGPoint(x: p.maxX, y: v)) } }; guides.path = l; CATransaction.commit() }
   /// For tests: where a camera is on the screen now.
   func place(_ id: String) -> CGRect? { tiles[id]?.frame }
+  var chosen: String? { selected }
+  var resting: Bool { pull == nil && wish == nil && zone.path == nil && guides.path?.isEmpty != false }
+  func own(_ id: String) -> NSWindow? { windows[id] }
   var count: (over: Int, apart: Int) { (tiles.count, windows.count) }
 }
 

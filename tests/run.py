@@ -2,9 +2,10 @@
 """THE test command for CaptureCade.
 
   tests/run.py              everything that needs no card (about two minutes)
+  tests/run.py --unseen     what can be proven without a window, in the background: while someone plays on this Mac
   tests/run.py --quick      static + logic + pixels, no windows (what the commit hook runs)
   tests/run.py --card       + the real capture card plugged into this Mac
-  tests/run.py --tier perf  one tier: static logic pixels face stories chaos perf pad card
+  tests/run.py --tier perf  one tier: static logic pixels face life stories chaos perf pad card
   tests/run.py doctor       what this Mac can run, without running it
 
 Windows opened by tests float, take no focus, ignore the mouse and close themselves. Sound output is silent.
@@ -20,6 +21,7 @@ APP = "CaptureCade.app/Contents/MacOS/CaptureCade"
 CORE = ROOT / "Sources" / "Core"
 SWIFT = ["swiftc", "-O", "-parse-as-library", "-swift-version", "5", "-target", "arm64-apple-macos14.0", "-import-objc-header", str(CORE / "Native.h")]
 BUDGET = json.loads((ROOT / "tests" / "budgets.json").read_text())
+UNSEEN = False
 results = []  # (tier, name, ok, detail)
 
 
@@ -29,7 +31,7 @@ def note(tier, name, ok, detail=""):
 
 
 def sh(cmd, timeout=170, **kw):
-    return subprocess.run([str(c) for c in cmd], cwd=ROOT, capture_output=True, text=True, timeout=timeout, **kw)
+    return subprocess.run([*(["taskpolicy", "-b"] if UNSEEN else []), *[str(c) for c in cmd]], cwd=ROOT, capture_output=True, text=True, timeout=timeout, **kw)
 
 
 def compile_tool(out, sources):
@@ -47,7 +49,7 @@ def build_app(folder, san=""):
 
 def play(args, folder="dev", seconds=6):
     """Runs the app with the simulated card and returns what it measured."""
-    r = sh([BUILD / folder / APP, *args.split(), "--seconds", seconds], timeout=seconds + 40)
+    r = sh([BUILD / folder / APP, *args.split(), *(["--unseen"] if UNSEEN else []), "--seconds", seconds], timeout=seconds + 60, env={**os.environ, "TSAN_OPTIONS": f"suppressions={ROOT / 'tests' / 'tsan.txt'}"})
     m = re.search(r"^RESULT (\{.*\})$", r.stdout, re.M)
     return (json.loads(m[1]) if m else {}), r
 
@@ -61,6 +63,9 @@ def static():
     everything = "\n".join(t for p, t in text.items() if "tests" in p.parts)
     missing = [f"{b.splitlines()[0]}: {g}" for b in decisions.split("\n## ")[1:] for g in (re.findall(r"^- `([^`]+)`", b, re.M) or ["names no guard"]) if g not in everything]
     note("static", "every decision still has its tests", not missing, "; ".join(missing)[:400])
+    rows = [[c.strip() for c in l.strip("| ").split(" | ")] for l in (ROOT / "docs" / "TEST_PLAN.md").read_text().splitlines() if re.match(r"\| \d", l)]; low = everything.lower()
+    loose = [f"{r[0]}: {g}" for r in rows for g in (re.findall(r"`([^`]+)`", r[-1]) if len(r) == 4 else ["not four columns"]) if g != "F" and g.lower() not in low] + [f"{r[0]}: held by nothing" for r in rows if len(r) == 4 and not re.search(r"life|stories|chaos|logic|pixels|face|card|perf|hand|open", r[3])]
+    note("static", "every situation in the test plan is held by a test, a hand or is called open", bool(rows) and not loose, "; ".join(loose)[:400] or f"{len(rows)} situations, {sum('open' in r[3] for r in rows)} with something still open")
     version = (ROOT / "VERSION").read_text().strip()
     note("static", "the version is in the changelog", f"## {version}" in (ROOT / "CHANGELOG.md").read_text(), version)
     links = [f"{p.relative_to(ROOT)} -> {l}" for p, t in text.items() if p.suffix == ".md" for l in re.findall(r"\]\((?!https?:|#|mailto:)([^)#]+)", t) if not (p.parent / l).exists()]
@@ -93,6 +98,22 @@ def tool(tier, sources):
 
 def logic(): tool("logic", ["Cards", "Pacer", "Governor", "Health", "Layout"])
 def pixels(): tool("pixels", ["Engine", "Scene"])
+
+
+def life():
+    """Random lives of a streamer: every menu item, drag, key, unplugged camera and closed window in any order, everything checked after each."""
+    obj = BUILD / "life.native.o"; sh(["clang", "-O2", "-target", "arm64-apple-macos14.0", "-c", CORE / "Native.c", "-o", obj])
+    r = sh(["swiftc", "-swift-version", "5", "-target", "arm64-apple-macos14.0", "-parse-as-library", "-import-objc-header", CORE / "Native.h", *sorted(CORE.glob("*.swift")), *[ROOT / "Sources" / "Mac" / f"{n}.swift" for n in ("MenuBar", "Cameras", "Adjust", "Viewers")], ROOT / "Sources" / "Cameras" / "Link.swift", ROOT / "tests" / "life.swift", obj, "-o", BUILD / "life"])
+    if r.returncode: note("life", "compiles", False, "\n".join(l for l in r.stderr.splitlines() if "error" in l)[:600]); return
+    seed = int(time.time()) % 1000000; seen = set()
+    with ThreadPoolExecutor(3) as pool:
+        for s, r in zip((1, seed, seed + 500000), pool.map(lambda s: sh([BUILD / "life", s, 60, 250], timeout=150), (1, seed, seed + 500000))):
+            (REPORTS / f"life-{s}.txt").write_text(r.stdout + r.stderr)
+            for line in r.stdout.splitlines():
+                name = line[7:].strip()
+                if line.startswith("  ok") and (key := re.sub(r"\d+|[(:].*", "", name)) not in seen: seen.add(key); note("life", name, True)
+                elif line.startswith("  FAIL"): note("life", name, False, f"the way there: tests/.reports/life-{s}.txt, again with build/life {s}")
+            if "LIFE " not in r.stdout: note("life", f"seed {s} ran to the end", False, "the app would have crashed: " + (r.stderr.strip()[-250:] or f"exit {r.returncode}"))
 
 
 def face():
@@ -136,17 +157,26 @@ STORIES = [
     ("three cameras over the game: all run and it stays as smooth", "--sim ps5 --cameras 3", 8, lambda r: r["cameras"] == "3 over, 3 on" and r["shown"] > 57 and r["dropped"] < 1 and r["filled"] > 27),
     ("camera left, game right: the game is whole and as smooth", "--sim ps5 --cameras 2 --split left", 8, lambda r: r["cameras"] == "2 over, 2 on" and 0.25 < r["area"][0] < 0.35 and r["shown"] > 57 and r["dropped"] < 1),
     ("only for viewers: the player's game is clean and as smooth", "--sim ps5 --cameras 2 --split left --viewers", 8, lambda r: r["cameras"] == "2 over, 2 on" and r["area"] == [0, 0, 1, 1] and r["shown"] > 57 and r["dropped"] < 1),
+    ("only for viewers, cameras beside the game: the player keeps the whole game", "--sim ps5 --cameras 2 --split left --viewers", 5, lambda r: r["cameras"] == "2 over, 2 on" and r["area"] == [0, 0, 1, 1] and r["viewers"] and r["phase"] == "playing"),
+    ("closing the game ends everything, also with a stream window open", "--sim ps5 --cameras 2 --viewers --close 3", 12, lambda r: r["ended"] and r["seconds"] < 6),
     ("every button and key does its job when pressed", "--sim usb2 --press", 9, lambda r: r["pressed"] == "full, mute, sound on, motion off, motion 60, motion most, options, key m, key i, key 1, close"),
     ("window dragged through sixty sizes", "--sim ps5 --resize", 9, lambda r: r["phase"] == "playing" and r["shown"] > 45),
 ] + [(f"broken frames and odd sound, kind {k}", f"--sim ps5 --strange {k}", 6, lambda r: r["phase"] == "playing" and r["shown"] > 20) for k in range(7)]
 
 
+def eyes(s):
+    """Does this story judge what is on the glass? Then it needs a window."""
+    return bool({"shown", "filled", "dropped", "uneven", "wait95", "panel", "pressed", "cpu"} & set(s[3].__code__.co_consts))
+
+
 def stories():
+    left = [s for s in STORIES if UNSEEN and eyes(s)]
+    if left: note("stories", f"{len(left)} scenarios that judge the picture on the glass", None, "need a window: run without --unseen")
     def one(s):
         r, p = play(s[1], seconds=s[2]); return s, r, p
     again = []
-    with ThreadPoolExecutor(4) as pool:
-        for s, r, p in pool.map(one, STORIES):
+    with ThreadPoolExecutor(1 if UNSEEN else 4) as pool:
+        for s, r, p in pool.map(one, [s for s in STORIES if s not in left]):
             if r and s[3](r): note("stories", s[0], True)
             else: again.append(s)
     for s in again:  # four at once share one graphics chip; judge a failure alone before believing it
@@ -161,8 +191,8 @@ def chaos():
     for e in filter(None, errs): note("chaos", "builds with checkers", False, e); return
     seed = int(time.time()) % 100000
     jobs = [("tsan", 1), ("tsan", seed), ("asan", 2), ("asan", seed + 1)]
-    def one(j): return j, *play(f"--sim ps5 --chaos {j[1]}", folder=j[0], seconds=18)
-    with ThreadPoolExecutor(4) as pool:
+    def one(j): return j, *play(f"--sim ps5 --cameras 2 --chaos {j[1]}", folder=j[0], seconds=18)
+    with ThreadPoolExecutor(1 if UNSEEN else 4) as pool:
         for (kind, sd), r, p in pool.map(one, jobs):
             bad = sorted(set(re.findall(r"SUMMARY: (.*)|runtime error: (.*)", p.stdout + p.stderr)))
             (REPORTS / f"chaos-{kind}-{sd}.txt").write_text(p.stdout + p.stderr)
@@ -253,7 +283,7 @@ def card():
     else: note("card", "a game on the screen", r["shown"] > 55, f"{r['new']:.0f} new a second, {r['shown']:.0f} shown, {r['delay50']:.0f} ms")
 
 
-TIERS = {"static": static, "logic": logic, "pixels": pixels, "face": face, "stories": stories, "chaos": chaos, "perf": perf, "pad": pad, "card": card}
+TIERS = {"static": static, "logic": logic, "pixels": pixels, "face": face, "life": life, "stories": stories, "chaos": chaos, "perf": perf, "pad": pad, "card": card}
 
 
 def doctor():
@@ -263,11 +293,13 @@ def doctor():
 
 
 def main():
-    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("what", nargs="?"); a.add_argument("--quick", action="store_true"); a.add_argument("--card", action="store_true"); a.add_argument("--tier", action="append", choices=TIERS); o = a.parse_args()
+    global UNSEEN
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("what", nargs="?"); a.add_argument("--quick", action="store_true"); a.add_argument("--unseen", action="store_true"); a.add_argument("--card", action="store_true"); a.add_argument("--tier", action="append", choices=TIERS); o = a.parse_args()
     if o.what == "doctor": return doctor()
     if BUILD.is_symlink() and not BUILD.exists(): sys.exit("The build folder links to the SSD, which is not connected. Connect it, or replace the link: rm build && mkdir build")
     BUILD.mkdir(exist_ok=True); REPORTS.mkdir(exist_ok=True); start = time.time()
-    tiers = o.tier or (["static", "logic", "pixels"] if o.quick else [t for t in TIERS if t != "card" or o.card])
+    UNSEEN = o.unseen  # one simulated game at a time, on the efficiency cores: three at once cost a real game two seconds of smoothness
+    tiers = o.tier or (["static", "logic", "pixels"] if o.quick else ["static", "logic", "pixels", "face", "life", "stories", "chaos"] if UNSEEN else [t for t in TIERS if t != "card" or o.card])
     if {"stories", "perf", "card"} & set(tiers):
         err = build_app("dev")
         if err: note("build", "the app builds", False, err); tiers = []
@@ -277,6 +309,7 @@ def main():
         except Exception as e: note(t, "tier finished", False, f"{type(e).__name__}: {e}"[:300])
         print(f"  ({time.time() - s:.0f} s)")
     if "card" not in tiers and not o.quick and not o.tier: note("card", "real card", None, "not asked for: add --card")
+    if UNSEEN and not o.tier: note("perf", "speed on the glass, iPad", None, "need a window: run without --unseen")
     failed, skipped = [r for r in results if r[2] is False], [r for r in results if r[2] is None]
     rows = [f"| {t} | {sum(r[0] == t and r[2] is True for r in results)} | {sum(r[0] == t and r[2] is False for r in results)} | {sum(r[0] == t and r[2] is None for r in results)} |" for t in dict.fromkeys(r[0] for r in results)]
     summary = "\n".join(["| tier | passed | failed | skipped |", "|---|---|---|---|", *rows, ""] + [f"- FAILED {r[0]}: {r[1]}: {r[3]}" for r in failed] + [f"- skipped {r[0]}: {r[1]}: {r[3]}" for r in skipped])

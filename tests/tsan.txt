@@ -1,0 +1,3 @@
+# Only the made-up camera's own painting. The system hands it video memory that the made-up card gave back a moment ago, and the
+# checker cannot see that hand-over. Nothing of the app itself may ever be listed here.
+race:PretendFeed.draw

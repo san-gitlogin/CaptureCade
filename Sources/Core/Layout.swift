@@ -30,7 +30,7 @@ struct CameraLook: Codable, Equatable, Identifiable {
     let c = try d.container(keyedBy: CodingKeys.self); id = try c.decode(String.self, forKey: .id); name = try c.decode(String.self, forKey: .name)
     func v<T: Decodable>(_ k: CodingKeys, _ or: T) -> T { (try? c.decodeIfPresent(T.self, forKey: k)) ?? or }
     x = v(.x, 0.5); y = v(.y, 0.5); width = v(.width, 0.24); shape = v(.shape, .wide); edge = v(.edge, .none); corner = v(.corner, 0.12); opacity = v(.opacity, 1); mirror = v(.mirror, false); shadow = v(.shadow, true)
-    zoom = v(.zoom, 1); panX = v(.panX, 0); panY = v(.panY, 0); hidden = v(.hidden, false); locked = v(.locked, false); apart = v(.apart, false); soft = v(.soft, 0); sides = v(.sides, 15); aspect = v(.aspect, 16.0 / 9); self = Layout.kept(self)
+    zoom = v(.zoom, 1); panX = v(.panX, 0); panY = v(.panY, 0); hidden = v(.hidden, false); locked = v(.locked, false); apart = v(.apart, false); soft = v(.soft, 0); sides = v(.sides, 15); aspect = v(.aspect, 16.0 / 9); self = Layout.kept(self, ratio: nil) // the game's shape is not known yet: only what no shape allows is put right
   }
 }
 
@@ -51,9 +51,10 @@ enum Layout {
   static func frame(_ c: CameraLook, in p: CGRect) -> CGRect { let w = c.width * p.width, h = w / c.ratio; return CGRect(x: p.minX + c.x * p.width - w / 2, y: p.minY + c.y * p.height - h / 2, width: w, height: h) }
 
   /// Always a sane size and always wholly inside the picture: a camera can never get lost off the edge.
-  static func kept(_ c: CameraLook, ratio: Double = 16.0 / 9) -> CameraLook {
+  static func kept(_ c: CameraLook, ratio: Double? = 16.0 / 9) -> CameraLook {
     var c = c; func sane(_ v: Double, _ or: Double) -> Double { v.isFinite ? v : or }
-    c.aspect = min(max(sane(c.aspect, 16.0 / 9), 0.25), 4); c.width = min(max(sane(c.width, 0.24), least), min(1, c.ratio / ratio)); let h = height(c, ratio)
+    c.aspect = min(max(sane(c.aspect, 16.0 / 9), 0.25), 4); let most = ratio.map { min(1, c.ratio / $0) } ?? 1, small = ratio.map { max(least, least * c.ratio / $0) } ?? least // neither too slim nor too flat to be found again
+    c.width = min(max(sane(c.width, 0.24), small), most); let h = ratio.map { height(c, $0) } ?? 0
     c.x = min(max(sane(c.x, 0.5), c.width / 2), 1 - c.width / 2); c.y = min(max(sane(c.y, 0.5), h / 2), 1 - h / 2)
     c.zoom = min(max(sane(c.zoom, 1), 1), 4); c.panX = min(max(sane(c.panX, 0), -1), 1); c.panY = min(max(sane(c.panY, 0), -1), 1); c.opacity = min(max(sane(c.opacity, 1), 0.2), 1); c.corner = min(max(sane(c.corner, 0.12), 0), 0.5); c.soft = min(max(sane(c.soft, 0), 0), 1); c.sides &= 15; return c
   }
@@ -77,14 +78,14 @@ enum Layout {
   static func resized(_ c: CameraLook, _ k: Handle, to q: CGPoint, in p: CGRect) -> CameraLook {
     guard p.width > 1, p.height > 1 else { return c }
     if !k.corner { // one side alone: the shape becomes its own, slim or flat, and the camera's picture is cut, never squashed
-      var f = frame(c, in: p); let small = least * p.width
+      var f = frame(c, in: p); let small = least * (k == .left || k == .right ? p.width : p.height)
       switch k { case .left: let x = min(max(q.x, p.minX), f.maxX - small); f = CGRect(x: x, y: f.minY, width: f.maxX - x, height: f.height); case .right: f.size.width = max(small, min(q.x, p.maxX) - f.minX)
         case .top: let y = min(max(q.y, p.minY), f.maxY - small); f = CGRect(x: f.minX, y: y, width: f.width, height: f.maxY - y); default: f.size.height = max(small, min(q.y, p.maxY) - f.minY) }
       let r = min(max(f.width / f.height, 0.25), 4); if r != f.width / f.height { return c }
       var n = c; n.shape = .free; n.aspect = r; n.width = f.width / p.width; n.x = (f.midX - p.minX) / p.width; n.y = (f.midY - p.minY) / p.height; return kept(n, ratio: p.width / p.height) }
     let f = frame(c, in: p), left = k == .topLeft || k == .bottomLeft, up = k == .topLeft || k == .topRight, ax = left ? f.maxX : f.minX, ay = up ? f.maxY : f.minY
-    let room = min(left ? ax - p.minX : p.maxX - ax, (up ? ay - p.minY : p.maxY - ay) * c.ratio)
-    let w = min(max(max(left ? ax - q.x : q.x - ax, (up ? ay - q.y : q.y - ay) * c.ratio), least * p.width), max(room, least * p.width)), h = w / c.ratio
+    let tiny = max(least * p.width, least * p.height * c.ratio), room = min(left ? ax - p.minX : p.maxX - ax, (up ? ay - p.minY : p.maxY - ay) * c.ratio)
+    let w = min(max(max(left ? ax - q.x : q.x - ax, (up ? ay - q.y : q.y - ay) * c.ratio), tiny), max(room, tiny)), h = w / c.ratio
     var n = c; n.width = w / p.width; n.x = ((left ? ax - w / 2 : ax + w / 2) - p.minX) / p.width; n.y = ((up ? ay - h / 2 : ay + h / 2) - p.minY) / p.height; return kept(n, ratio: p.width / p.height)
   }
   /// Grows or shrinks about its own middle.

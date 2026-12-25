@@ -64,6 +64,17 @@ final class Engine {
     return [row(0, 2 - 2 * kr), row(-kb * (2 - 2 * kb) / kg, -kr * (2 - 2 * kr) / kg), row(2 - 2 * kb, 0)]
   }
 
+  private static func standard(_ matrix: String?, _ colours: Colours, _ h: Int) -> (wide: Bool, old: Bool) {
+    (matrix == kCVImageBufferYCbCrMatrix_ITU_R_2020 as String, colours == .older || (colours == .automatic && matrix == kCVImageBufferYCbCrMatrix_ITU_R_601_4 as String && h < 720)) } // HDMI at 720 lines and up is BT.709
+  /// Tells the system what `take` worked out about a picture's colours, so that a layer of the system shows it as this engine does.
+  /// Without it the system applies the BT.709 camera curve and the picture is paler than the player's.
+  static func label(_ b: CVPixelBuffer, _ colours: Colours) {
+    let tag = { (k: CFString) in CVBufferCopyAttachment(b, k, nil) as? String }, curve = tag(kCVImageBufferTransferFunctionKey)
+    if curve == kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ as String || curve == kCVImageBufferTransferFunction_ITU_R_2100_HLG as String { return }
+    let s = standard(tag(kCVImageBufferYCbCrMatrixKey), colours, CVPixelBufferGetHeight(b)), set = { (k: CFString, v: CFString) in CVBufferSetAttachment(b, k, v, .shouldPropagate) }
+    if !s.wide { set(kCVImageBufferYCbCrMatrixKey, s.old ? kCVImageBufferYCbCrMatrix_ITU_R_601_4 : kCVImageBufferYCbCrMatrix_ITU_R_709_2); set(kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2) }
+    set(kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_sRGB) }
+
   /// Records everything one captured frame needs. `fit` is the size it will be shown at: a 4K signal in a smaller window
   /// is reduced once, here, so nothing later has to move 4K around.
   func take(_ b: CVPixelBuffer, into cb: MTLCommandBuffer, fit: (Int, Int)?, motion: Bool, search: Int = 960, colours: Colours = .automatic) -> Motion? {
@@ -81,8 +92,7 @@ final class Engine {
     let tag = { (k: CFString) in CVBufferCopyAttachment(b, k, nil) as? String }
     let matrix = tag(kCVImageBufferYCbCrMatrixKey), curve = tag(kCVImageBufferTransferFunctionKey)
     let dynamic: Dynamic = curve == kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ as String ? .pq : curve == kCVImageBufferTransferFunction_ITU_R_2100_HLG as String ? .hlg : .standard
-    let wide = matrix == kCVImageBufferYCbCrMatrix_ITU_R_2020 as String
-    let old = colours == .older || (colours == .automatic && matrix == kCVImageBufferYCbCrMatrix_ITU_R_601_4 as String && h < 720) // HDMI at 720 lines and up is BT.709
+    let (wide, old) = Engine.standard(matrix, colours, h)
     let rows = Engine.matrix(kr: wide ? 0.2627 : old ? 0.299 : 0.2126, kb: wide ? 0.0593 : old ? 0.114 : 0.0722, full: labelledFull || fullRange, deep: deep)
 
     var ww = w, hh = h

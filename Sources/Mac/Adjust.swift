@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// Every fine control of one camera, live while you drag. Opened from its menu, from the list, or by a double click on it.
@@ -30,9 +31,10 @@ struct Adjust: View {
 /// Holds the panel beside the camera it belongs to.
 final class AdjustPanel: NSObject, NSWindowDelegate {
   private var panel: NSPanel?; private let cameras: Cameras; var place: (String) -> NSRect? = { _ in nil }
-  init(_ c: Cameras) { cameras = c }
+  private var id = "", gone: AnyCancellable?
+  init(_ c: Cameras) { cameras = c; super.init(); gone = c.$looks.sink { [weak self] l in guard let self, self.panel != nil, !l.contains(where: { $0.id == self.id }) else { return }; DispatchQueue.main.async { self.panel?.close() } } } // its camera was removed
   func open(_ id: String) {
-    panel?.close(); guard cameras.look(id) != nil else { return }
+    panel?.close(); guard cameras.look(id) != nil else { return }; self.id = id
     let (p, host) = MenuBar.sheet(Adjust(cameras: cameras, id: id) { [weak self] in self?.panel?.close() }); p.isMovableByWindowBackground = true; p.level = .floating; p.delegate = self; panel = p
     let n = host.fittingSize, near = place(id) ?? .zero, s = (NSScreen.screens.first { $0.frame.intersects(near) } ?? NSScreen.main)?.visibleFrame ?? near
     let x = near.maxX + 14 + n.width <= s.maxX ? near.maxX + 14 : max(s.minX + 8, near.minX - 14 - n.width), y = min(max(near.midY - n.height / 2, s.minY + 8), s.maxY - n.height - 8)

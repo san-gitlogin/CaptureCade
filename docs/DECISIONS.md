@@ -292,3 +292,20 @@ Fine control: a slider for softness and a switch for each edge, because fading o
 gave up the room instead. The window now makes that connection itself, before anything else.
 
 - `only for viewers: no layout ever takes room from the player's game`
+
+## D-27 · 2026-12-25 · Test combinations, not features
+
+The owner found by playing what 200 tests had missed, because each looked at one feature. Now a random streamer uses the real menus,
+mouse events and windows, off the screen, and a list of promises is checked after every action. In its first hour it found a crash, a
+camera shrunk to a line and a forgotten place. What connects the windows moved out of the app into `Director`, so that the tests run the
+same lines as the app. Of eight old and invented faults put back, seven are found by the random lives and the eighth by the sweep of shapes.
+
+- `random lives of a streamer`
+- `shapes and sizes of a camera can be drawn, marked and held`
+
+## D-28 · 2026-12-25 · The stream's colours are told, not guessed
+
+A layer of the system applies the camera curve of BT.709 to video. Consoles draw for screens, so the game looked paler to viewers: middle
+brightness 110 against 98 on the player's side. Each picture now carries what the engine found out about it.
+
+- `The stream window: a layer of the system must show the same colours`

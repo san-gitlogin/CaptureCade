@@ -5,6 +5,8 @@ import AVFoundation
 import SwiftUI
 var bad = 0
 func check(_ ok: Bool, _ s: String) { print(ok ? "  ok   \(s)" : "  FAIL \(s)"); if !ok { bad += 1 } }
+/// Waits for something to be so, not for a time: a slow core is not a fault.
+func wait(_ most: Double = 12, _ ok: () -> Bool) { let end = Date() + most; repeat { RunLoop.current.run(until: Date() + 0.03) } while !ok() && Date() < end }
 final class NoCard: CardSource { var onFrame: ((CVPixelBuffer, Double, Int) -> Void)?, onSound: ((UnsafeMutableAudioBufferListPointer, AudioStreamBasicDescription, Int) -> Void)?, onCards: (() -> Void)?, onTrouble: ((String) -> Void)?
   var opened = 0
   func cards() -> [Card] { [] }; func modes(_ c: Card) -> [Mode] { [Mode(width: 1920, height: 1080, rate: 60, code: "yuvs")] }; func link(_ c: Card) -> Link { .fast }; func start(_ c: Card, _ m: Mode, run: Int, done: @escaping (String?) -> Void) { opened += 1 }; func stop() {}; func findSound() {} }
@@ -33,12 +35,12 @@ class StandInGlass: NSView { @objc dynamic var cornerRadius: CGFloat = 0; @objc 
   func save(_ r: NSBitmapImageRep, _ n: String) { try! r.representation(using: .png, properties: [:])!.write(to: out.appendingPathComponent(n + ".png")) }
   print("Panel")
   var sizes: [String] = [], titles = Set<String>()
-  for (n, set) in states { set(); titles.insert(model.pulse.health.title)
+  for (n, set) in states { set(); cams.viewersOnly = n == "rough"; cams.streamSize = (1280, 720); titles.insert(model.pulse.health.title)
     for dark in [true, false] { let h = NSHostingView(rootView: Panel(model: model, pulse: model.pulse, cameras: ["good", "rough"].contains(n) ? cams : none, screenRate: 120, deeds: Deeds())); h.sizingOptions = .intrinsicContentSize; h.frame = NSRect(origin: .zero, size: h.fittingSize); if dark { sizes.append("\(n) \(Int(h.frame.height))") }
       if h.frame.width != Panel.width || h.frame.height > 1010 || h.frame.height < 120 { check(false, "\(n) fits: \(h.frame.size)") }
       save(picture(h, back: dark ? NSColor(white: 0.16, alpha: 1) : NSColor(white: 0.93, alpha: 1), dark: dark), "panel-\(n)-\(dark ? "dark" : "light")") } }
   check(true, "heights: " + sizes.joined(separator: ", ")); check(titles.count == states.count - 1, "each state has words of its own (\(titles.count) titles; AirPods share the good one)")
-  print("Icon")
+  cams.viewersOnly = false; print("Icon")
   let lights: [Health.Light] = [.off, .working, .good, .notice, .problem], strip = NSView(frame: NSRect(x: 0, y: 0, width: 92 * 5, height: 24))
   for dark in [true, false] { strip.subviews.forEach { $0.removeFromSuperview() }
     for (i, l) in lights.enumerated() { let x = CGFloat(i) * 92 + 8, g = NSImageView(frame: NSRect(x: x, y: 3, width: Glyph.size.width, height: Glyph.size.height)); g.image = Glyph.image; g.contentTintColor = dark ? .white : .black; strip.addSubview(g)
@@ -83,7 +85,7 @@ class StandInGlass: NSView { @objc dynamic var cornerRadius: CGFloat = 0; @objc 
   do { let m = Tile.fog(round: 30, fade: 40, circle: false, sides: 4).0, k = m.width / 2; check(alpha(m, 1, k) > 250 && alpha(m, m.width - 2, k) < 12, "only the chosen side fades") }
   _ = press(cams.menu(for: id), "Remove"); stage.refresh(); check(stage.count.over == 1 && cams.look(id) == nil && cams.free.map(\.id) == [id], "a removed camera is gone, stopped and free again")
   // Every mixture of cameras that show something and cameras that do not.
-  do { let mix = Cameras(store: nil, devices: { three }, make: { PretendFeed(Int($0.suffix(1)) ?? 0, tell: $1) }), st = Stage(mix); st.frame = NSRect(x: 0, y: 0, width: 1120, height: 630); var a = CGRect.zero; st.area = { a = $0 }; three.forEach(mix.add); mix.snap(.left); RunLoop.current.run(until: Date() + 0.3); var bad: [String] = []
+  do { let mix = Cameras(store: nil, devices: { three }, make: { PretendFeed(Int($0.suffix(1)) ?? 0, tell: $1) }), st = Stage(mix); st.frame = NSRect(x: 0, y: 0, width: 1120, height: 630); var a = CGRect.zero; st.area = { a = $0 }; three.forEach(mix.add); mix.snap(.left); wait { mix.states.count == 3 && mix.states.values.allSatisfy { $0 == .on } }; var bad: [String] = []
     func settle(_ n: Int = 5) { for _ in 0..<n { PretendFeed.act = PretendFeed.act.mapValues { ($0.count, $0.black) }; mix.watch(); RunLoop.current.run(until: Date() + 0.05) } }
     for code in 0..<27 { let how = [code % 3, code / 3 % 3, code / 9]; PretendFeed.act = [:]; for (i, h) in how.enumerated() { if h == 1 { PretendFeed.act[i] = (nil, true) } else if h == 2 { PretendFeed.act[i] = (7, false) } }; settle()
       let good = how.filter { $0 == 0 }.count, words = how.enumerated().allSatisfy { i, h in mix.states["pretend \(i)"] == [.on, .black, .trouble][h] }, full = a.width == 1
@@ -91,12 +93,12 @@ class StandInGlass: NSView { @objc dynamic var cornerRadius: CGFloat = 0; @objc 
     PretendFeed.act = [:]; settle(); check(bad.isEmpty && st.count.over == 3, "27 mixtures of good, black and silent cameras: each named rightly, only the good ones take a place, the game takes the rest" + bad.prefix(2).map { " NOT \($0)" }.joined()) }
   // The stream window opens at the size it had last time, so it lays the cameras out while it is still being made.
   do { UserDefaults.standard.set("100 100 480 270 0 0 1512 944 ", forKey: "NSWindow Frame stream"); defer { UserDefaults.standard.removeObject(forKey: "NSWindow Frame stream") }
-    let few = Cameras(store: nil, devices: { three }, make: { PretendFeed(Int($0.suffix(1)) ?? 0, tell: $1) }), st = Stage(few), whole = CGRect(x: 0, y: 0, width: 1, height: 1); var mine = whole, bad: [String] = []; st.frame = NSRect(x: 0, y: 0, width: 1120, height: 630); three.forEach(few.add); RunLoop.current.run(until: Date() + 0.3)
-    for s in Layout.Split.allCases { few.snap(s); st.area = { mine = $0 }; st.removeFromSuperview(); mine = whole; let v = Viewers(st) {}; v.contentView?.layoutSubtreeIfNeeded(); st.refresh(); few.snap(.over); few.snap(s); st.refresh()
+    let few = Cameras(store: nil, devices: { three }, make: { PretendFeed(Int($0.suffix(1)) ?? 0, tell: $1) }), st = Stage(few), whole = CGRect(x: 0, y: 0, width: 1, height: 1); var mine = whole, bad: [String] = []; st.frame = NSRect(x: 0, y: 0, width: 1120, height: 630); three.forEach(few.add); wait { few.states.values.allSatisfy { $0 == .on } }
+    for s in Layout.Split.allCases { few.snap(s); st.area = { mine = $0 }; st.removeFromSuperview(); mine = whole; let v = Viewers(st, closed: {}); v.contentView?.layoutSubtreeIfNeeded(); st.refresh(); few.snap(.over); few.snap(s); st.refresh()
       if mine != whole { bad.append("\(s): the player's game shrank to \(mine)") }; if (v.area == whole) != (s == .over) { bad.append("\(s): the viewers' game is \(v.area)") }; v.leave() }
     check(bad.isEmpty, "only for viewers: no layout ever takes room from the player's game" + bad.prefix(2).map { " NOT \($0)" }.joined()) }
   for (n, c) in [("box", false), ("circle", true)] { let m = Tile.fog(round: 30, fade: 40, circle: c).0, k = m.width / 2; let line = stride(from: 0, through: k, by: 4).map { alpha(m, $0, k) }; check(line.first! < 12 && line.last! > 250 && zip(line, line.dropFirst()).allSatisfy { $0 <= $1 + 1 } && alpha(m, 1, 1) < 6, "soft edges fade evenly to nothing: \(n)") }
-  var plugged = three; let loose = Cameras(store: nil, devices: { plugged }, make: { PretendFeed(0, tell: $1) }); loose.add(three[0]); RunLoop.current.run(until: Date() + 0.3); plugged = []; loose.refresh(); let lost = loose.states[id]; plugged = three; loose.refresh(); RunLoop.current.run(until: Date() + 0.3)
+  var plugged = three; let loose = Cameras(store: nil, devices: { plugged }, make: { PretendFeed(0, tell: $1) }); loose.add(three[0]); wait { loose.states[id] == .on }; plugged = []; loose.refresh(); let lost = loose.states[id]; plugged = three; loose.refresh(); wait(8) { loose.states[id] == .on || plugged.count < 3 }
   check(lost == .gone && loose.states[id] == .on && loose.look(id) != nil, "unplugged it says so, plugged back in it returns to its place")
   let d = UserDefaults(suiteName: "capturecade.face")!; d.removePersistentDomain(forName: "capturecade.face"); d.set(try! JSONEncoder().encode(cams.looks), forKey: "cameras"); check(Cameras(store: d, devices: { [] }, make: { PretendFeed(0, tell: $1) }).looks == cams.looks, "the layout is there again after a restart"); d.removePersistentDomain(forName: "capturecade.face")
   print("Deeds"); model.pose(.playing, card: card, mode: mode, seconds: smooth); model.reconnect(); check(source.opened == 1 && model.phase == .starting && model.pulse.health.light == .working, "reconnect opens the card again and the light says so")

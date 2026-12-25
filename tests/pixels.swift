@@ -1,5 +1,6 @@
 // Every pixel layout a card can send must come out as the same picture, at every size; and new pictures must be right.
 import AVFoundation
+import CoreImage
 import Metal
 var bad = 0
 func check(_ ok: Bool, _ what: String) { print(ok ? "  ok  " : "  FAIL", what); if !ok { bad += 1 } }
@@ -19,6 +20,12 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "  ok  " : "  FAIL", what); 
       for (w, h) in s { let sc = try Scene(device: e.device, width: w, height: h, code: c), p = psnr(bytes(e, take(e, sc.frame(40)).0.to.rgb), sc.truth(40)); check(p > (c == kCVPixelFormatType_32BGRA ? 60 : 34), String(format: "%@ %dx%d: %.1f dB", n, w, h, p)) } }
     let nv = try Scene(device: e.device, width: 1920, height: 1080), truth = nv.truth(40)
     e.fullRange = true; let f = psnr(bytes(e, take(e, nv.frame(40, full: true)).0.to.rgb), truth); e.fullRange = false; check(f > 34, String(format: "computer-range signal: %.1f dB", f))
+    print("The stream window: a layer of the system must show the same colours as the player's picture")
+    do { let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
+      func system(_ b: CVPixelBuffer) -> [UInt8] { let w = CVPixelBufferGetWidth(b), h = CVPixelBufferGetHeight(b); var o = [UInt8](repeating: 0, count: w * h * 4); CIContext(options: nil).render(CIImage(cvPixelBuffer: b), toBitmap: &o, rowBytes: w * 4, bounds: CGRect(x: 0, y: 0, width: w, height: h), format: .BGRA8, colorSpace: sRGB); return o }
+      for (n, code) in [("YUY2", kCVPixelFormatType_422YpCbCr8_yuvs), ("NV12", kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)] { let sc = try Scene(device: e.device, width: 1920, height: 1080, code: code), b = sc.frame(40)
+        for (k, v) in [(kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_601_4), (kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2), (kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2)] { CVBufferSetAttachment(b, k, v, .shouldPropagate) } // as cards label it
+        let mine = bytes(e, take(e, b).0.to.rgb), before = psnr(system(b), mine); Engine.label(b, .automatic); let after = psnr(system(b), mine); check(after > 34 && after > before + 6, String(format: "%@: %.1f dB, unlabelled it was %.1f", n, after, before)) } }
     print("Smaller window: 4K reduced once, checked against a high-quality reduction")
     do { let sc = try Scene(device: e.device, width: 3840, height: 2160), m = take(e, sc.frame(40), fit: (1920, 1080)).0; check(m.to.rgb.width == 1920, "works at 1920 instead of 3840"); let big = sc.truth(40); var box = [UInt8](repeating: 255, count: 1920 * 1080 * 4)
       for y in 0..<1080 { for x in 0..<1920 { for c in 0..<3 { var s = 0; for (i, j) in [(0, 0), (1, 0), (0, 1), (1, 1)] { s += Int(big[((2*y+j)*3840 + 2*x+i)*4 + c]) }; box[(y*1920+x)*4+c] = UInt8((s + 2) / 4) } } }; let p = psnr(bytes(e, m.to.rgb), box); check(p > 38, String(format: "%.1f dB", p)) }
