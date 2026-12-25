@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.0
+
+- An icon in the menu bar: the HDMI port with a status light, and the pictures shown each second. Each state has its own shape as well as its colour.
+- Its panel says what is going on in plain words, shows the last minute, offers the one thing that helps when something is wrong, and has the controls. A right-click gives the short menu.
+- Liquid Glass on macOS 26, the classic material before it, a solid plate with Reduce Transparency.
+
+## 0.5.1
+
+- Cards that take any rate up to a limit (Magewell) run at the console's 60, not at their own 70 or 150.
+- Cards that compress: a repeated picture is recognised even if it comes back with a little noise.
+- The log writes down every short hiccup when it happens, with the heat level. Two notes a minute could miss it.
+- The advice for frozen sound says to unplug the card's power as well.
+
 ## 0.5.0
 
 - Pictures are played the way sound is: at one constant speed, from the smallest reserve that works. Capture cards run on their own clock; next to a console's exact 60 they double one picture a second and lose another. Both are now hidden, the lost one is made anew. Costs about 14 ms; Options, Lowest delay goes back to the quickest way.

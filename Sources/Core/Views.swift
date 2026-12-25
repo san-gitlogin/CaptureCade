@@ -1,11 +1,5 @@
 import SwiftUI
 
-#if os(macOS)
-let thisDevice = "Mac", deviceSymbol = "macbook"
-#else
-let thisDevice = "iPad", deviceSymbol = "ipad.landscape"
-#endif
-
 /// Everything that is ever drawn over the game. While you play, that is nothing at all.
 struct Overlay: View {
   @ObservedObject var model: Model
@@ -33,8 +27,8 @@ private struct Status: View {
     VStack(spacing: 34) {
       Chain(broken: broken).frame(maxWidth: 470)
       VStack(spacing: 8) {
-        Text(title).font(.system(size: 24, weight: .semibold)).multilineTextAlignment(.center)
-        Text(text).font(.system(size: 14)).foregroundStyle(.white.opacity(0.62)).multilineTextAlignment(.center).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+        Text(model.phase.title).font(.system(size: 24, weight: .semibold)).multilineTextAlignment(.center)
+        Text(model.phase.text(card: model.card?.name)).font(.system(size: 14)).foregroundStyle(.white.opacity(0.62)).multilineTextAlignment(.center).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
       }.frame(maxWidth: 430)
       Group {
         switch model.phase {
@@ -48,18 +42,6 @@ private struct Status: View {
     .accessibilityElement(children: .contain)
   }
   private var broken: Chain.Link { switch model.phase { case .noPicture: .hdmi; case .starting, .busy: .none; case .blocked, .waiting, .gone, .ask: .usb; case .playing, .permission: .none } }
-  private var title: String { switch model.phase {
-    case .waiting: "Connect your capture card"; case .gone: "Card unplugged"; case .starting: "Starting"; case .busy: "Another app is using your card"; case .permission: "Click Allow"; case .noPicture: "No picture from the card"
-    case .blocked: "Allow access to see your game"; case .ask: "Is this your capture card?"; case .playing: "" } }
-  private var text: String { switch model.phase {
-    case .waiting: "Your game appears here by itself. There is nothing to set up."
-    case .gone: "Plug it back in and the game carries on."
-    case .busy: "Close OBS or any other app that shows it. Your game then appears here by itself."
-    case .starting: "Opening \(model.card?.name ?? "your card")…"
-    case .permission: "Capture cards count as a camera and a microphone, so the system asks for each, once. Your own camera and microphone are never used."
-    case .noPicture: "Check that the console is on, with its HDMI cable in the card’s input."
-    case .blocked: "Capture cards count as cameras. Turn on CaptureCade under Camera and under Microphone."
-    case .ask(let c): "“\(c.name)” is connected, but it does not say what it is."; case .playing: "" } }
 }
 
 /// Console, card, computer: shows which cable to look at.
@@ -106,20 +88,11 @@ private struct HintView: View {
   var hint: Model.Hint, close: () -> Void
   var body: some View {
     HStack(alignment: .top, spacing: 12) {
-      Image(systemName: icon).font(.system(size: 16, weight: .medium)).foregroundStyle(Accent.color).frame(width: 22, height: 20)
-      VStack(alignment: .leading, spacing: 3) { Text(title).font(.system(size: 13, weight: .semibold)); Text(text).font(.system(size: 13)).foregroundStyle(.white.opacity(0.75)).fixedSize(horizontal: false, vertical: true) }
+      Image(systemName: hint.icon).font(.system(size: 16, weight: .medium)).foregroundStyle(Accent.color).frame(width: 22, height: 20)
+      VStack(alignment: .leading, spacing: 3) { Text(hint.title).font(.system(size: 13, weight: .semibold)); Text(hint.text).font(.system(size: 13)).foregroundStyle(.white.opacity(0.75)).fixedSize(horizontal: false, vertical: true) }
       Button(action: close) { Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white.opacity(0.6)).frame(width: 28, height: 28).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Close").touchable("Close")
     }.padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 11).frame(maxWidth: 440).background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 13)).foregroundStyle(.white).padding(.horizontal, 16)
   }
-  private var icon: String { switch hint { case .slowPort, .slowCable: "cable.connector"; case .black: "eye.slash"; case .heat: "thermometer.medium"; case .silent, .noSound: "speaker.slash" } }
-  private var title: String { switch hint { case .slowPort, .slowCable: "This connection limits your card"; case .black: "The card sends a black picture"; case .heat: "This \(thisDevice) is hot"; case .silent: "Sound is blocked"; case .noSound: "No sound is coming from the card" } }
-  private var text: String { switch hint {
-    case .slowPort: "It is on a slow USB 2 link, which rules out 1080p at 60. Plug the card straight into the \(thisDevice)."
-    case .slowCable: "The card is plugged straight in but runs at USB 2 speed, which rules out 1080p at 60. Use a USB 3 cable or adapter, such as the one that came with it."
-    case .black: "Check that the console is awake and its HDMI cable is in the card’s input. If it is, copy protection may be on: on PlayStation 5, turn off Enable HDCP in Settings, System, HDMI."
-    case .heat: "Extra picture work is paused until it cools down. The game keeps running."
-    case .noSound: "The picture arrives, but its sound is frozen. Unplug the card’s USB and HDMI cables, wait ten seconds and plug them back in. Sound starts by itself. If not, check that the console plays its sound over HDMI."
-    case .silent: "Turn on CaptureCade under Microphone in System Settings, then open the app again. That is how the card’s sound gets in." } }
 }
 
 private struct Controls: View {

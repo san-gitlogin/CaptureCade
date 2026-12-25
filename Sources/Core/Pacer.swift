@@ -135,3 +135,19 @@ struct Pacer<Content> {
   }
   private mutating func take(_ i: Int, _ vsync: Double) -> Step { let s = queue[i]; skipped += i; queue.removeFirst(i + 1); lastDue = s.due; lastShown = vsync; return s }
 }
+
+/// Tells a picture the card sent twice from one that merely changed little. It only sees how many bytes differ.
+struct Repeats {
+  private var exact = 0, recent: [Double] = []
+  /// Raw cards repeat to the last bit: once that has been seen, any change is a new picture. A card that compresses may
+  /// add a little noise to a repeat. Then the changes fall into two heaps, taking turns: only the low one repeats. A fast
+  /// scene that turns slow makes two heaps as well, but one after the other.
+  mutating func same(_ changed: Double) -> Bool {
+    if changed == 0 { exact += 1; return true }; if exact > 1 { return false }
+    recent.append(changed); if recent.count > 12 { recent.removeFirst() }
+    guard changed > 4, recent.count >= 6 else { return changed <= 4 }
+    let s = recent.sorted(); var gap = 0, widest = 0.0; for i in 1..<s.count where s[i] > s[i - 1] * widest { widest = s[i] / s[i - 1]; gap = i }
+    let low = s[gap - 1], turns = zip(recent, recent.dropFirst()).filter { ($0 <= low) != ($1 <= low) }.count
+    return widest > 4 && low < s[0] * 4 && turns >= 4 && changed <= low
+  }
+}

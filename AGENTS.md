@@ -22,6 +22,7 @@ Sources/Core/     shared by Mac and iPad
   Player.swift      capture thread in, screen thread out
   Capture.swift     real cards through AVFoundation; the log
   Sound.swift       any PCM in, the system's chosen output
+  Health.swift      where things stand, in words; the light in the menu bar (pure logic)
   Model.swift       runs it all: finding, starting, recovering, hints
   Views.swift       everything drawn over the game
   SimCard.swift, Scene.swift    the simulated card and its test picture

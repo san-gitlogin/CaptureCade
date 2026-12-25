@@ -34,7 +34,7 @@ A USB 3 port is needed for 1080p at 60. [More about cards](docs/CARDS.md).
 | "Connect your capture card" | Try another cable or port. Webcams and iPhones are ignored on purpose |
 | A black picture | Is the console awake and its cable in the card's input? Then turn off HDCP |
 | "This connection limits your card" | Plug it into the Mac itself, not a hub |
-| No sound | Unplug the card’s USB and HDMI cables for ten seconds. Check that the console plays its sound over HDMI. On the Mac: System Settings, Privacy & Security, Microphone: turn on CaptureCade |
+| No sound | Unplug every cable from the card, its power too, for ten seconds. Check that the console plays its sound over HDMI. On the Mac: System Settings, Privacy & Security, Microphone: turn on CaptureCade |
 | Left and right are swapped | Options, Swap left and right sound |
 | Anything else | Help, Show Log in Finder |
 

@@ -4,7 +4,7 @@
   tests/run.py              everything that needs no card (about two minutes)
   tests/run.py --quick      static + logic + pixels, no windows (what the commit hook runs)
   tests/run.py --card       + the real capture card plugged into this Mac
-  tests/run.py --tier perf  one tier: static logic pixels stories chaos perf pad card
+  tests/run.py --tier perf  one tier: static logic pixels face stories chaos perf pad card
   tests/run.py doctor       what this Mac can run, without running it
 
 Windows opened by tests float, take no focus, ignore the mouse and close themselves. Sound output is silent.
@@ -87,8 +87,19 @@ def tool(tier, sources):
     if not re.search(r"^(LOGIC|PIXELS) (PASS|FAIL)", r.stdout, re.M): note(tier, "ran to the end", False, (r.stderr or f"exit {r.returncode}")[-300:])
 
 
-def logic(): tool("logic", ["Cards", "Pacer", "Governor"])
+def logic(): tool("logic", ["Cards", "Pacer", "Governor", "Health"])
 def pixels(): tool("pixels", ["Engine", "Scene"])
+
+
+def face():
+    """The menu bar icon and its panel, drawn into build/face in every state without showing a window. Look at the pictures too."""
+    obj = BUILD / "face.native.o"; sh(["clang", "-O2", "-target", "arm64-apple-macos14.0", "-c", CORE / "Native.c", "-o", obj])
+    r = sh(["swiftc", "-swift-version", "5", "-target", "arm64-apple-macos14.0", "-parse-as-library", "-import-objc-header", CORE / "Native.h", *sorted(CORE.glob("*.swift")), ROOT / "Sources" / "Mac" / "MenuBar.swift", ROOT / "tests" / "face.swift", obj, "-o", BUILD / "facetool"])
+    if r.returncode: note("face", "compiles", False, "\n".join(l for l in r.stderr.splitlines() if "error" in l)[:600]); return
+    r = sh([BUILD / "facetool", BUILD / "face"])
+    for line in r.stdout.splitlines():
+        if line.startswith(("  ok", "  FAIL")): note("face", line[7:].strip(), line.startswith("  ok"))
+    if "FACE " not in r.stdout: note("face", "ran to the end", False, (r.stderr or f"exit {r.returncode}")[-300:])
 
 
 # name, arguments, seconds, what must be true at the end
@@ -117,6 +128,7 @@ STORIES = [
     ("unplugged and plugged back in", "--sim replug", 11, lambda r: r["phase"] == "playing" and r["shown"] > 25 and r["heard"]),
     ("the sound device appears after the picture", "--sim latesound", 7, lambda r: r["phase"] == "playing" and r["heard"] and r["soundGaps"] == 0 and r["shown"] > 57),
     ("card pauses 60 ms again and again: delay does not build up", "--sim ps5 --stalls", 9, lambda r: r["phase"] == "playing" and r["wait95"] < 12 and r["shown"] > 45),
+    ("with its menu bar icon and panel open the game stays as smooth", "--sim ps5 --menubar --panel", 9, lambda r: r["panel"] == "opened, lit good, 60 FPS, closed" and r["shown"] > 57 and r["dropped"] < 1),
     ("every button and key does its job when pressed", "--sim usb2 --press", 9, lambda r: r["pressed"] == "full, mute, sound on, motion off, motion 60, motion most, options, key m, key i, key 1, close"),
     ("window dragged through sixty sizes", "--sim ps5 --resize", 9, lambda r: r["phase"] == "playing" and r["shown"] > 45),
 ] + [(f"broken frames and odd sound, kind {k}", f"--sim ps5 --strange {k}", 6, lambda r: r["phase"] == "playing" and r["shown"] > 20) for k in range(7)]
@@ -232,7 +244,7 @@ def card():
     else: note("card", "a game on the screen", r["shown"] > 55, f"{r['new']:.0f} new a second, {r['shown']:.0f} shown, {r['delay50']:.0f} ms")
 
 
-TIERS = {"static": static, "logic": logic, "pixels": pixels, "stories": stories, "chaos": chaos, "perf": perf, "pad": pad, "card": card}
+TIERS = {"static": static, "logic": logic, "pixels": pixels, "face": face, "stories": stories, "chaos": chaos, "perf": perf, "pad": pad, "card": card}
 
 
 def doctor():

@@ -4,13 +4,15 @@ import SwiftUI
 
 /// Runs the whole thing so that the person does not have to: finds the card, picks the mode, recovers from trouble.
 final class Model: ObservableObject {
-  enum Phase: Equatable { case waiting, ask(Card), permission, blocked, starting, busy, playing, noPicture, gone }
-  @Published private(set) var phase = Phase.waiting
+  typealias Phase = GamePhase
+  @Published private(set) var phase = Phase.waiting { didSet { if phase != oldValue { if phase == .playing { pulse.fresh() }; tell() } } }
   @Published private(set) var card: Card?
   @Published private(set) var mode: Mode?
   @Published private(set) var choices: [Mode] = []
   @Published private(set) var cards: [Card] = []
-  @Published private(set) var hint: Hint?
+  @Published private(set) var hint: Hint? { didSet { if hint != oldValue { tell() } } }
+  /// For the menu bar. Apart from this object, so that a number a second never redraws anything over the game.
+  let pulse = Pulse()
   @Published var volume = 1.0 { didSet { let v = Float(volume); sound.change { $0.volume = v }; keep("volume", volume) } }
   @Published var muted = false { didSet { let m = muted; sound.change { $0.muted = m } } }
   @Published var fill = Fill.sixty { didSet { player.settings.rate = fill.rate; keep("fill", fill.rawValue) } }
@@ -23,7 +25,7 @@ final class Model: ObservableObject {
   @Published var showDetails = false
 
   enum Fill: Int, CaseIterable, Identifiable { case off, sixty, most; var id: Int { rawValue }; var rate: Double { [0, 60, 240][rawValue] } }
-  enum Hint: Equatable { case slowPort, slowCable, black, heat, silent, noSound }
+  typealias Hint = GameHint
 
   let player: Player, sound = Sound(), source: CardSource
   private let store: UserDefaults?, simulated: Bool
@@ -33,7 +35,7 @@ final class Model: ObservableObject {
   var measuring = false
 
   init(player: Player, source: CardSource, store: UserDefaults?) {
-    self.player = player; self.source = source; self.store = store; simulated = source is SimCard
+    self.player = player; self.source = source; self.store = store; simulated = !(source is Capture) // only real cards may make the system ask for permission
     if let s = store {
       s.register(defaults: ["volume": 1.0, "fill": 1, "quick": false]); volume = s.double(forKey: "volume"); fill = Fill(rawValue: s.integer(forKey: "fill")) ?? .sixty; lowDelay = s.bool(forKey: "quick")
       swapSides = s.bool(forKey: "swapSides"); metalFX = s.bool(forKey: "metalFX"); colours = .init(rawValue: s.integer(forKey: "colours")) ?? .automatic
@@ -122,6 +124,11 @@ final class Model: ObservableObject {
   }
   private func close() { run += 1; retry?.cancel(); source.stop(); sound.stop(); card = nil; mode = nil; hint = nil; if let a = activity { ProcessInfo.processInfo.endActivity(a); activity = nil } }
   func quit() { close() }
+  /// Tests only: takes on a state without a card, to look at what is shown for it.
+  func pose(_ p: Phase, hint h: Hint? = nil, card c: Card? = nil, mode m: Mode? = nil, seconds: [Vitals] = []) { timer?.invalidate(); card = c; mode = m; phase = p; hint = h; pulse.fresh(); seconds.forEach { tell($0) }; tell() }
+  private func tell(_ v: Vitals? = nil) { pulse.take(phase, hint: hint, card: card?.name, v) }
+  /// Closes the card and opens it again, or looks for one.
+  func reconnect() { if let c = card { Log.write("reconnect asked for"); trouble = 0; open(c) } else { look() } }
   func dismissHint() { if hint == .noSound { quiet = -.max }; if hint == .black { dark = -.max }; hint = nil }
 
   // MARK: Once a second
@@ -140,6 +147,11 @@ final class Model: ObservableObject {
     else if ear.pieces > 0, sig.brightest > 26, r.new >= 10, quiet >= 0 { quiet += 1; if quiet >= (snd.heard ? 20 : 10), hint == nil { hint = .noSound } } // a still menu may be silent
     let mid = { (v: [Double]) in v.isEmpty ? 0 : v.sorted()[v.count / 2] }, d = mid(r.delay)
     if d > 0 { sound.follow(pictureDelay: d) }
+    tell(Vitals(shown: r.shown.count, new: r.new, dropped: r.dropped, uneven: r.uneven, delay: d, sound: snd.format.isEmpty ? 0 : snd.core.delayMs + snd.outputMs, eased: player.level > .full))
+    // A short hiccup would fall between two notes: write it down when it happens, at most once in five seconds.
+    if !simulated, logged >= 40, let m = mode, r.uneven > 0.25 || r.dropped > 0 || Double(r.frames) < m.rate * 0.9 || snd.core.gaps > gapsNoted, Date().timeIntervalSince(hiccup) > 5 {
+      hiccup = Date(); Log.write("hiccup: \(r.frames) in · \(r.new) new · \(r.shown.count) shown · \(r.dropped) dropped · uneven \(Int(r.uneven * 100))% · picture \(Int(d)) ms · graphics \(Int(r.gpu * 100))% \(player.level) · sound gaps \(snd.core.gaps) · heat \(ProcessInfo.processInfo.thermalState.rawValue)") }
+    gapsNoted = snd.core.gaps
     let note = !simulated && (logged < 40 || logged % 30 == 0); if !simulated { logged += 1 } // every second at first, then twice a minute
     if showDetails || note {
       let s = snd.core, out = snd.outputMs
@@ -147,5 +159,21 @@ final class Model: ObservableObject {
       if note { Log.write(details.replacingOccurrences(of: "\n", with: " · ") + " · uneven \(Int((r.uneven * 100).rounded()))% · gaps \(s.gaps) · jumps \(s.skips) · sound swing \(ear.swing), moving in \(ear.moving) of \(ear.pieces) pieces · brightest \(sig.brightest) · range \(sig.fullRange ? "full" : "tv")") }
     }
   }
-  private var asking: Access.Step?, stillness = 0, logged = 0, quiet = 0
+  private var asking: Access.Step?, stillness = 0, hiccup = Date.distantPast, gapsNoted: UInt64 = 0, logged = 0, quiet = 0
+}
+
+/// What the menu bar shows. Changes once a second at most.
+final class Pulse: ObservableObject {
+  @Published private(set) var health = Health()
+  @Published private(set) var now = Vitals()
+  /// Pictures shown in each of the last sixty seconds, newest last.
+  @Published private(set) var past: [Int] = []
+  /// Calm to read: the middle of the last three seconds.
+  var rate: Int? { now.new < 3 ? nil : past.suffix(3).sorted()[past.suffix(3).count / 2] }
+  private var steady = Steadiness(), warm = 0
+  func fresh() { steady.reset(); past = []; now = Vitals(); warm = 0 }
+  func take(_ p: GamePhase, hint: GameHint?, card: String?, _ v: Vitals?) {
+    if let v { now = v; past.append(v.shown); if past.count > 60 { past.removeFirst() }; warm += 1; if warm > 4 { steady.add(v) } } // the first seconds of a start are always rough
+    let h = Health.of(p, hint: hint, card: card, now: now, rough: steady.rough); if h != health { health = h }
+  }
 }

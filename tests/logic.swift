@@ -20,6 +20,16 @@ func cards() {
   check(Mode.ranked(mw)[0].label == "1080p  60 fps", "Magewell: 1920x1080, not 1920x1200 or 2048x1080")
   let big = m(3840,2160,"420v",[60,30]) + m(2560,1440,"yuvs",[120,60]) + m(1920,1080,"yuvs",[240,120,60])
   check(Mode.ranked(big)[0].label == "4K  60 fps", "4K60 card: 4K60")
+  // The owner's V-Z632 on USB 3, 2026-12-25, and what makers and testers publish (docs/CARDS.md names the sources).
+  let list: [(String, [Mode], String)] = [
+    ("V-Z632 (MS2130) on USB 3", m(2560,1440,"yuvs",[30,20]) + m(1920,1080,"yuvs",[60,50,30,20]) + m(1920,1080,"420v",[60,50,30]) + m(1280,1024,"yuvs",[60]) + m(1280,720,"yuvs",[60]), "1080p  60 fps yuvs"),
+    ("Magewell 4K Pro at 10 Gbit/s", m(4096,2160,"420v",[60,30]) + m(4096,2160,"yuvs",[30]) + m(3840,2160,"yuvs",[50,30]) + m(3840,2160,"420v",[60,30]) + m(2560,1440,"yuvs",[100,60]) + m(1920,1080,"yuvs",[200,120,60]), "4K  60 fps 420v"),
+    ("Magewell 4K Pro at 5 Gbit/s", m(4096,2160,"420v",[30]) + m(3840,2160,"yuvs",[25]) + m(3840,2160,"420v",[30]) + m(2560,1440,"yuvs",[50]) + m(2560,1440,"420v",[60,50]) + m(1920,1080,"yuvs",[100,60]) + m(1920,1080,"420v",[120,60]), "1440p  60 fps 420v"),
+    ("AVerMedia GC553G2", m(3840,2160,"420v",[60,30]) + m(2560,1440,"420v",[60]) + m(1920,1080,"420v",[120,60]), "4K  60 fps 420v"),
+    ("ShadowCast 2", m(1920,1080,"yuvs",[60,30]) + m(1920,1080,"420v",[60,30]) + m(1280,720,"yuvs",[60]), "1080p  60 fps yuvs"),
+    ("1e4e:7016, one mode only", m(1920,1080,"yuvs",[60]), "1080p  60 fps yuvs")]
+  for (name, modes, want) in list { let b = Mode.ranked(modes)[0]; check(b.label + " " + b.code == want, "\(name) opens at \(b.label) \(b.code)") }
+  check(Mode.rates(from: 15, to: 70) == [60, 50, 30, 25] && Mode.rates(from: 1, to: 150).first == 120 && Mode.rates(from: 60.00024, to: 60.00024) == [60.00024] && Mode.rates(from: 5, to: 5) == [5], "a card with sliding rates runs at the console's 60, not at its own 70")
   check(Mode.ranked(m(3840,2160,"420v",[30]) + m(2560,1440,"420v",[60]) + m(1920,1080,"yuvs",[60]))[0].label == "1440p  60 fps", "4K30/1440p60 card: 1440p60")
   check(Mode.choices(vz).filter { $0.label == "720p  60 fps" }.count == 1, "menu lists each size and rate once")
   func k(_ n: String, _ v: Int = 0, phone: Bool = false, virt: Bool = false) -> Card.Kind { var c = Card(id: "1", name: n, vendor: v); c.isPhoneOrBuiltIn = phone; c.isVirtual = virt; return c.kind }
@@ -86,6 +96,47 @@ func gliding() {
     check(g.stutter < 0.45 && g.shown > rate * 0.985 && g.delay < (speed > 60.1 ? 50 : 40), String(format: "%d fps game, card at %.2f, shown at %.0f on %.0f Hz: %.2f%% stutters, %.1f shown/s, delay %.0f ms", fps, speed, rate, screen, g.stutter, g.shown, g.delay)) } }
   do { let (f, truth) = card(30, 60.0001), g = glide(f, truth: truth, fps: 30, screen: 120, rate: 0); check(g.stutter < 0.1 && abs(g.shown - 30) < 0.6, String(format: "no made pictures: %.1f shown/s, %.2f%% stutters, delay %.0f ms", g.shown, g.stutter, g.delay)) }
 }
+/// The light in the menu bar: right for every state, calm about single bad seconds.
+func health() {
+  print("Menu bar light")
+  func h(_ p: GamePhase, _ i: GameHint? = nil, _ v: Vitals = Vitals(shown: 60, new: 30, delay: 56, sound: 61), rough: Bool = false) -> Health { Health.of(p, hint: i, card: "V-Z632", now: v, rough: rough) }
+  let want: [(String, Health, Health.Light, Health.Action?)] = [("no card", h(.waiting), .off, nil), ("unplugged", h(.gone), .off, nil), ("starting", h(.starting), .working, nil), ("permission asked", h(.permission), .working, nil), ("permission refused", h(.blocked), .problem, .settings), ("unknown device", h(.ask(Card(id: "1", name: "X"))), .notice, .useCard),
+    ("in use elsewhere", h(.busy), .problem, nil), ("no picture", h(.noPicture), .problem, .reconnect), ("playing", h(.playing), .good, nil), ("black", h(.playing, .black), .problem, nil), ("frozen sound", h(.playing, .noSound), .problem, nil), ("microphone off", h(.playing, .silent), .problem, .settings),
+    ("slow port", h(.playing, .slowPort), .notice, nil), ("slow cable", h(.playing, .slowCable), .notice, nil), ("hot", h(.playing, .heat), .notice, nil), ("rough", h(.playing, rough: true), .notice, .reconnect), ("eased", h(.playing, nil, Vitals(shown: 60, new: 30, eased: true)), .notice, nil), ("still picture", h(.playing, nil, Vitals()), .good, nil)]
+  let wrong = want.filter { $0.1.light != $0.2 || $0.1.action != $0.3 || $0.1.title.isEmpty }; check(wrong.isEmpty, "\(want.count) states: light, words and remedy fit" + wrong.map { " NOT \($0.0)" }.joined())
+  let mute = want.filter { [.problem, .notice].contains($0.1.light) && $0.1.text.count < 20 }; check(mute.isEmpty, "every warning says what to do" + mute.map { " NOT \($0.0)" }.joined())
+  check(h(.playing, nil, Vitals(shown: 60, new: 30, delay: 56, sound: 172)).note.contains("120 ms") && h(.playing).note.isEmpty, "wireless headphones are a note, not a warning")
+  var s = Steadiness(); func feed(_ bad: Bool, _ n: Int) { for _ in 0..<n { s.add(Vitals(shown: bad ? 40 : 60, new: 30, uneven: bad ? 0.4 : 0.02)) } }
+  feed(false, 8); feed(true, 1); let one = s.rough; feed(false, 5); feed(true, 4); let four = s.rough; feed(false, 2); let soon = s.rough; feed(false, 3); check(!one && four && soon && !s.rough, "one bad second is ignored, four are not, and five good ones clear it")
+  s.reset(); for _ in 0..<20 { s.add(Vitals(shown: 0, new: 0, uneven: 0)) }; check(!s.rough, "a menu that stands still is not trouble")
+}
+/// Any card's clock against any console's, with rough delivery: no combination may stutter for good, creep in delay or stall.
+func everyCard() {
+  print("Glide: every pairing of console, card clock, delivery and screen")
+  var worst: [(Double, String)] = [], slowest: [(Double, String)] = [], thin: [(Double, String)] = [], runs = 0
+  for console in [59.94, 60.0] { for clock in [59.0, 59.8, 59.94, 60.0, 60.2, 60.83, 61.5] { for rough in [0.0002, 0.0015, 0.003] { for fps in [30, 60] { for (screen, rate) in [(60.0, 60.0), (120.0, 60.0), (120, 120)] {
+    var out: [(Double, Bool)] = [], truth: [Double] = [], spare = 0.4, last = -1, r = Rand(s: 3), previous = 0.0
+    for i in 0..<Int(24 * clock) { if clock > 60 { spare += (clock - 60) / clock; if spare >= 1 { spare -= 1; continue } } // the system keeps to 60
+      let c = Int(Double(i) / clock * console + 1e-9) * fps / 60, t = max(previous + 0.002, Double(i) / clock + 0.01 + abs(r.gauss()) * rough); previous = t
+      out.append((t, c == last)); if c != last { truth.append(Double(c) * 60 / Double(fps) / console) }; last = c }
+    let g = glide(out, truth: truth, fps: Double(fps), screen: screen, rate: rate), name = "console \(console), card \(clock), rough \(rough * 1000) ms, game \(fps), \(Int(rate)) on \(Int(screen)) Hz"
+    let gone = fps == 60 && clock < console ? 100 * (console - clock) / rate : 0 // a slower card cannot carry every picture: that jump is in its signal
+    runs += 1; worst.append((g.stutter - gone, name)); slowest.append((g.delay, name)); thin.append((g.shown / rate, name)) } } } } }
+  let w = worst.max { $0.0 < $1.0 }!, s = slowest.max { $0.0 < $1.0 }!, l = thin.min { $0.0 < $1.0 }!
+  check(w.0 < 2, String(format: "%d pairings, most stutters %.2f%%: %@", runs, w.0, w.1)); check(s.0 < 75, String(format: "longest delay %.0f ms: %@", s.0, s.1)); check(l.0 > 0.97, String(format: "fewest shown %.1f%%: %@", l.0 * 100, l.1))
+}
+/// Which frames count as new, for cards that repeat exactly and for cards that compress.
+func repeating() {
+  func run(_ name: String, _ seq: [(Double, Bool)], lost: Int = 0, missed: Int) { var r = Repeats(), wrong = 0, kept = 0
+    for (i, x) in seq.enumerated() { let s = r.same(x.0); if i >= 12 { if s && !x.1 { wrong += 1 }; if !s && x.1 { kept += 1 } } }
+    check(wrong <= lost && kept <= missed, "\(name): \(wrong) real pictures lost, \(kept) repeats not noticed, of \(seq.count)") }
+  var d = Rand(s: 11); func about(_ v: Double, _ by: Double = 0.4) -> Double { v * (1 - by + 2 * by * d.next()) }
+  run("raw card, 30 fps game", (0..<600).map { $0 % 2 == 0 ? (about(40000), false) : (0, true) }, missed: 0)
+  run("raw card, fast then slow then almost still, 60 fps", (0..<900).map { (about($0 < 300 ? 200000 : $0 < 600 ? 900 : 25), false) }, missed: 0)
+  run("compressing card, 30 fps game", (0..<600).map { $0 % 2 == 0 ? (about(40000), false) : (about(500, 0.3), true) }, missed: 6)
+  run("compressing card, 60 fps game of changing speed", (0..<900).map { (about(8000 + 7000 * sin(Double($0) / 25), 0.5), false) }, lost: 4, missed: 0)
+  run("compressing card, fast then slow, 60 fps", (0..<600).map { (about(($0 / 100) % 2 == 0 ? 200000 : 2000), false) }, missed: 0)
+}
 /// A 60 fps game that now and then holds one picture twice, filled to 120. How far may the motion jump from one refresh to the next?
 func hitches() {
   var p = Pacer<Int>(), arrival = 1.0, moments: [Double] = [0], shown: [(Double, Double)] = []; p.refresh = 1.0 / 120
@@ -96,7 +147,7 @@ func hitches() {
   check(jump < 18 && back > -0.0001, String(format: "a game that skips a picture: motion jumps at most %.1f ms in one refresh", jump))
 }
 func pacing() {
-  hitches(); gliding()
+  hitches(); repeating(); gliding(); everyCard(); health()
   print("Pacing, one minute each, with USB timing jitter")
   func t(_ name: String, _ r: Result, fps: Double, even: Double, delay: Double, skips: Int = 6) {
     let got = Double(r.shown) / 58

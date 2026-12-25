@@ -42,6 +42,11 @@ struct Mode: Equatable {
 
   /// The menu leaves out sizes no console sends and rates that stutter with 60 Hz.
   var worthOffering: Bool { let t = 60 / rate; return height >= 480 && rate > 23 && (width * 9 == height * 16 || width == 720) && (rate > 60.5 || abs(t - t.rounded()) < 0.02) }
+  /// Some cards take any rate between two limits instead of a list. Their highest, say 70, would stutter with a console's 60.
+  static func rates(from low: Double, to high: Double) -> [Double] {
+    guard high - low > high * 0.01 else { return [high] }
+    let usual = [240.0, 120, 60, 50, 30, 25].filter { $0 >= low * 0.999 && $0 <= high * 1.001 }; return usual.isEmpty ? [high] : usual
+  }
   private static let layouts: [String: Double] = ["yuvs": 4, "2vuy": 4, "yuvf": 4, "420v": 3, "420f": 3, "x420": 2, "BGRA": 1]
   /// Best first. The rest are kept as fallbacks, because some cards list modes they cannot deliver.
   static func ranked(_ all: [Mode]) -> [Mode] {

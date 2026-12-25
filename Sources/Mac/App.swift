@@ -43,9 +43,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     model.$phase.receive(on: RunLoop.main).sink { [weak self] _ in self?.tidy() }.store(in: &bag); model.$hint.receive(on: RunLoop.main).sink { [weak self] _ in self?.tidy() }.store(in: &bag); model.$showDetails.receive(on: RunLoop.main).sink { [weak self] _ in self?.tidy() }.store(in: &bag)
     buildMenu(); window.center(); player.attach(view.displayLink(target: player!, selector: #selector(Player.tick(_:)))); screen()
     NotificationCenter.default.addObserver(forName: NSWindow.didChangeScreenNotification, object: window, queue: .main) { [weak self] _ in self?.screen() }
+    if (sim == nil && !args.contains("--card-test")) || args.contains("--menubar") { menuBar = MenuBar(model: model, deeds: Deeds(show: { [weak self] in self?.comeForward() }, full: { [weak self] in self?.comeForward(); self?.window.toggleFullScreen(nil) }, settings: { [weak self] in self?.privacy() }, log: { [weak self] in self?.showLog() }, quit: { NSApp.terminate(nil) }), screenRate: { [weak self] in self?.shell.rate ?? 60 }) }
     if args.contains("--card-test") { cardTest() } else if sim == nil { window.setFrameAutosaveName("game"); window.makeKeyAndOrderFront(nil); NSApp.activate(); if store!.bool(forKey: "full") { window.toggleFullScreen(nil) } } else { test() }
     model.look()
   }
+  private var menuBar: MenuBar?
+  private func comeForward() { window.deminiaturize(nil); window.makeKeyAndOrderFront(nil); NSApp.activate() }
+  private func privacy() { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_" + (model.hint == .silent ? "Microphone" : "Camera"))!) }
   private func screen() { shell.rate = window.screen?.maximumFramesPerSecond ?? 60; model.screenRate = args.contains("--slowscreen") ? 60 : shell.rate }
 
   // Controls appear when the mouse moves and leave after two seconds, taking the pointer with them.
@@ -64,7 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   func windowDidFailToEnterFullScreen(_ w: NSWindow) { Log.write("macOS refused full screen: size \(w.frame), aspect \(w.contentAspectRatio), style \(w.styleMask.rawValue), screen \(w.screen?.frame ?? .zero)") }
   func windowDidEnterFullScreen(_ n: Notification) { if sim == nil { UserDefaults.standard.set(true, forKey: "full") } }
   func windowDidExitFullScreen(_ n: Notification) { if sim == nil, !quitting { UserDefaults.standard.set(false, forKey: "full") } }
-  private var quitting = false, sawBusy = false, fullPressed: (() -> Void)?, pressed: [String] = []
+  private var panelWalk: [String] = [], quitting = false, sawBusy = false, fullPressed: (() -> Void)?, pressed: [String] = []
   func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { true }
   func applicationShouldTerminate(_ a: NSApplication) -> NSApplication.TerminateReply { quitting = true; model?.quit(); return .terminateNow }
 
@@ -130,6 +134,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if let seed = value("--chaos").flatMap(UInt64.init) { chaos(seed) }
     // Real mouse and key events, at the places where a person sees the controls. Each must do its job, not just light up.
     if args.contains("--press") { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [self] in pressEverything() } }
+    if args.contains("--panel") { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [self] in menuBar?.open(); if menuBar?.panel?.isVisible == true, menuBar!.panel!.frame.height > 200 { panelWalk.append("opened") }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [self] in let f = menuBar!.face; panelWalk.append("lit \(f.light)"); panelWalk.append(f.title); menuBar?.close(); if menuBar?.panel == nil { panelWalk.append("closed") } } } }
     if let k = value("--strange").flatMap(Int.init) { Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [self] _ in sim!.strange(k); sim!.oddSound(k) } }
     if args.contains("--stalls") { Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [self] _ in sim!.stall(0.06) } }
     if args.contains("--resize") { var k = 0; Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [self] t in k += 1; if k > 60 { t.invalidate() }; window.setContentSize(NSSize(width: 700 + (k * 37) % 500, height: 400 + (k * 23) % 280)) } }
@@ -167,7 +173,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let at = { (v: [Double], p: Double) in v.isEmpty ? 0 : v[min(v.count - 1, Int(Double(v.count) * p))] }, sum = { (k: KeyPath<Player.Report, Int>) in Double(use.map { $0[keyPath: k] }.reduce(0, +)) }, snd = model.sound.state, sig = player.signal
     let phase: String; switch model.phase { case .waiting: phase = "waiting"; case .ask: phase = "ask"; case .permission: phase = "permission"; case .blocked: phase = "blocked"; case .starting: phase = "starting"; case .busy: phase = "busy"; case .playing: phase = "playing"; case .noPicture: phase = "noPicture"; case .gone: phase = "gone" }
     var r: [String: Any] = [:]
-    r["phase"] = phase; r["sawBusy"] = sawBusy; r["full"] = window.styleMask.contains(.fullScreen); r["pressed"] = pressed.joined(separator: ", "); r["hint"] = model.hint.map { "\($0)" } ?? ""; r["card"] = model.card?.name ?? ""; r["mode"] = model.mode?.label ?? ""
+    r["phase"] = phase; r["sawBusy"] = sawBusy; r["full"] = window.styleMask.contains(.fullScreen); r["panel"] = panelWalk.joined(separator: ", "); r["pressed"] = pressed.joined(separator: ", "); r["hint"] = model.hint.map { "\($0)" } ?? ""; r["card"] = model.card?.name ?? ""; r["mode"] = model.mode?.label ?? ""
     r["layout"] = sig.code; r["width"] = sig.width; r["height"] = sig.height; r["brightest"] = sig.brightest; r["seconds"] = use.count
     r["events"] = events; r["in"] = sum(\.frames) / n; r["new"] = sum(\.new) / n; r["drawn"] = sum(\.drawn) / n; r["shown"] = Double(shown.count) / n
     r["filled"] = sum(\.made) / n; r["dropped"] = sum(\.dropped); r["late"] = sum(\.late); let usual = at(gaps, 0.5); r["uneven"] = 100 * Double(gaps.filter { abs($0 - usual) > 2 }.count) / Double(max(1, gaps.count)); r["gap50"] = usual; r["gap99"] = at(gaps, 0.99)

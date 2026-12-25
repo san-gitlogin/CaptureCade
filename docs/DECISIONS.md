@@ -193,3 +193,18 @@ A fixed show time of 0.001 shows nothing at all; it has to be a moment that has 
 - `real GTA 6 while the app keeps missing refreshes`
 - `a slow scene after a fast one: no picture is taken for a repeat`
 - `a 30 fps game filled to 60 is evenly spaced`
+
+## D-20 · 2026-12-25 · A light in the menu bar
+
+Asked for by the owner: status, quick actions, warnings and FPS without covering the game. The icon is a template, so the system
+colours it; only the light has a colour, and a shape of its own (ring, half, dot, triangle, mark) for people who cannot tell colours apart.
+Nothing moves: an animation up there would cost power for hours. Numbers go through `Pulse`, apart from `Model`, so that one a second
+never redraws anything over the game. The panel takes no focus from the game. Trouble must last four of eight seconds to light up.
+A remedy is offered only if it is known to help: reconnecting does not cure frozen sound, so there is no such button.
+`NSGlassEffectView` is asked for by name: this SDK (15.5) does not know it. **Not checked:** its real look on macOS 26.
+
+- `states: light, words and remedy fit`
+- `every warning says what to do`
+- `one bad second is ignored, four are not, and five good ones clear it`
+- `when the system has NSGlassEffectView: the panel sits in it, with its corners`
+- `with its menu bar icon and panel open the game stays as smooth`

@@ -46,7 +46,7 @@ final class Player: NSObject {
   private let room = DispatchSemaphore(value: 2), bell = DispatchSemaphore(value: 0)
   private let stage = NSLock() // the two ways of showing never draw at the same time
   // Capture thread only
-  private var run = 0, reference: [UInt8] = [], line = 0, seen = (0, 0, OSType(0)), recent: [Double] = [], exact = 0, lastNew = 0.0, darkFrames = 0, size = (0, 0)
+  private var run = 0, reference: [UInt8] = [], line = 0, seen = (0, 0, OSType(0)), repeats = Repeats(), lastNew = 0.0, darkFrames = 0, size = (0, 0)
   // Screen thread only
   private var fitWanted: (Int, Int)?, fitSince = 0.0, dynamic = Engine.Dynamic.standard, madeAt = -10.0 // `madeAt` under `stage`
 
@@ -60,7 +60,7 @@ final class Player: NSObject {
   }
   /// A new run (another card, mode, or a restart): nothing learned from the old one applies. On the capture thread.
   private func startOver(_ r: Int) {
-    run = r; reference = []; lastNew = 0; recent = []; exact = 0; darkFrames = 0; seen = (0, 0, 0); size = (0, 0); engine.fullRange = false; engine.forget()
+    run = r; reference = []; lastNew = 0; repeats = Repeats(); darkFrames = 0; seen = (0, 0, 0); size = (0, 0); engine.fullRange = false; engine.forget()
     lock.withLock { pacer = Pacer(); last = nil; _signal = Signal() }
   }
 
@@ -79,11 +79,7 @@ final class Player: NSObject {
     if !rgb, !wide, !engine.fullRange { // black in TV range is 16; a picture that keeps going well below is computer range
       darkFrames = Double(r.outOfRange) > Double(r.luma) * 0.01 ? darkFrames + 1 : 0; if darkFrames > 20 { engine.fullRange = true }
     }
-    // Raw cards repeat a picture to the last bit: once that has been seen, any change is a new picture. Only a card that
-    // compresses never repeats exactly; there a repeat is small beside its neighbours, not beside some livelier scene before.
-    let changed = Double(r.changed); if !reference.isEmpty, changed == 0 { exact += 1 }
-    let noise = exact > 1 ? 0 : max(16, (recent.max() ?? 0) * 0.02), same = !reference.isEmpty && changed <= noise
-    recent.append(changed); if recent.count > 4 { recent.removeFirst() }
+    let same = !reference.isEmpty && repeats.same(Double(r.changed))
     if !same {
       line = (line + 3) % every
       let n = ((h - line + every - 1) / every) * bytes; if reference.count != n { reference = [UInt8](repeating: 0, count: n) }

@@ -52,7 +52,7 @@ final class Capture: NSObject, CardSource, AVCaptureVideoDataOutputSampleBufferD
     guard let d = devices(.video).first(where: { $0.uniqueID == c.id }) else { return [] }
     return d.formats.enumerated().flatMap { i, f in
       let s = CMVideoFormatDescriptionGetDimensions(f.formatDescription), k = CMFormatDescriptionGetMediaSubType(f.formatDescription), code = String(bytes: [24, 16, 8, 0].map { UInt8((k >> $0) & 255) }, encoding: .ascii) ?? ""
-      return f.videoSupportedFrameRateRanges.enumerated().map { Mode(width: Int(s.width), height: Int(s.height), rate: $1.maxFrameRate, code: code, format: i, range: $0) } }
+      return f.videoSupportedFrameRateRanges.enumerated().flatMap { n, r in Mode.rates(from: r.minFrameRate, to: r.maxFrameRate).map { Mode(width: Int(s.width), height: Int(s.height), rate: $0, code: code, format: i, range: n) } } }
   }
 
   /// macOS says "Cannot Use V-Z632" for a card that another app holds, sometimes thrown and sometimes as a later notice.
@@ -71,7 +71,8 @@ final class Capture: NSObject, CardSource, AVCaptureVideoDataOutputSampleBufferD
       // Keep the device locked while it runs: macOS may otherwise put its own idea of a format back when the session starts.
       try d.lockForConfiguration(); locked = d
       let f = d.formats[m.format], r = f.videoSupportedFrameRateRanges[min(m.range, f.videoSupportedFrameRateRanges.count - 1)]
-      d.activeFormat = f; d.activeVideoMinFrameDuration = r.minFrameDuration; d.activeVideoMaxFrameDuration = r.minFrameDuration
+      let pace = abs(m.rate - r.maxFrameRate) < 0.01 ? r.minFrameDuration : CMTime(value: 1000, timescale: CMTimeScale((m.rate * 1000).rounded()))
+      d.activeFormat = f; d.activeVideoMinFrameDuration = pace; d.activeVideoMaxFrameDuration = pace
       // Ask for the card's own layout when the GPU can read it, so nothing is converted twice.
       let native = CMFormatDescriptionGetMediaSubType(f.formatDescription), offered = o.availableVideoPixelFormatTypes
       let pick = Engine.layouts.contains(native) && offered.contains(native) ? native : Engine.layouts.first(where: offered.contains) ?? kCVPixelFormatType_32BGRA
