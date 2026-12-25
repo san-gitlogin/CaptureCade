@@ -1,0 +1,28 @@
+# Every push and pull request: what can be proven without a capture card, a screen or a real graphics chip.
+# The rest (scenarios on the glass, speed, a real card) runs on a real Mac before a release: docs/RELEASING.md.
+name: tests
+on:
+  push: { branches: [master] }
+  pull_request:
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: "${{ github.workflow }}-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Promises that can be read, and the logic
+        run: tests/run.py --tier static --tier logic
+      - name: Random lives of a streamer
+        run: tests/run.py --tier life
+      - name: The app builds
+        run: tools/build.sh build/dev
+      - name: The iPad code compiles
+        run: tools/build_pad.sh
+      - name: What went wrong
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: reports, path: tests/.reports, include-hidden-files: true }

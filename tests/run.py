@@ -11,7 +11,7 @@
 Windows opened by tests float, take no focus, ignore the mouse and close themselves. Sound output is silent.
 A skipped tier is always named with its reason. Exit code 0 only when nothing failed.
 """
-import argparse, json, os, plistlib, re, shutil, subprocess, sys, tempfile, time
+import argparse, hashlib, json, os, plistlib, re, shutil, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -316,6 +316,11 @@ def main():
     failed, skipped = [r for r in results if r[2] is False], [r for r in results if r[2] is None]
     rows = [f"| {t} | {sum(r[0] == t and r[2] is True for r in results)} | {sum(r[0] == t and r[2] is False for r in results)} | {sum(r[0] == t and r[2] is None for r in results)} |" for t in dict.fromkeys(r[0] for r in results)]
     summary = "\n".join(["| tier | passed | failed | skipped |", "|---|---|---|---|", *rows, ""] + [f"- FAILED {r[0]}: {r[1]}: {r[3]}" for r in failed] + [f"- skipped {r[0]}: {r[1]}: {r[3]}" for r in skipped])
+    # What passed, for exactly these sources: tools/release.sh reads it. A skipped or failed tier does not count.
+    code = lambda: hashlib.sha256(b"".join(p.relative_to(ROOT).as_posix().encode() + p.read_bytes() for d in ("Sources", "tools", "tests") for p in sorted((ROOT / d).rglob("*")) if p.is_file() and not {".reports", "__pycache__"} & set(p.parts) and p.name != ".DS_Store")).hexdigest()
+    book = REPORTS / "passed.json"; old = json.loads(book.read_text()) if book.exists() else {}; key = code(); done = old.get(key, [])
+    if not UNSEEN: done = [t for t in done if not any(r[0] == t and r[2] is False for r in results)] + [t for t in tiers if t not in done and any(r[0] == t and r[2] for r in results) and not any(r[0] == t and r[2] is not True and "no console connected" not in str(r[3]) for r in results)]
+    book.write_text(json.dumps({key: sorted(set(done))}))
     (REPORTS / "summary.md").write_text(summary + "\n"); print(f"\n{summary}\n{'FAILED' if failed else 'PASSED'} in {time.time() - start:.0f} s"); sys.exit(bool(failed))
 
 

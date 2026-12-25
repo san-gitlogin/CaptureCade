@@ -21,7 +21,7 @@ tests/run.py doctor     # what this Mac can run
 | card | The real card: opens alone, every frame arrives, none dropped, sound connected |
 
 A failing story is repeated alone, a failing budget is measured twice; both are reported. "Skipped" always says why.
-Reports are in `tests/.reports/`. Install the hooks with `git config core.hooksPath tests/hooks`.
+GitHub runs static, logic, life and both builds on every push and pull request (`.github/workflows/tests.yml`). Reports are in `tests/.reports/`. Install the hooks with `git config core.hooksPath tests/hooks`.
 
 **Not covered:** light leaving the screen (needs a high-speed camera), other chips, a real iPad, cards other than the owner's.
 
