@@ -22,7 +22,7 @@ final class Model: ObservableObject {
   @Published var showDetails = false
 
   enum Fill: Int, CaseIterable, Identifiable { case off, sixty, most; var id: Int { rawValue }; var rate: Double { [0, 60, 240][rawValue] } }
-  enum Hint: Equatable { case slowPort, slowCable, black, heat, silent }
+  enum Hint: Equatable { case slowPort, slowCable, black, heat, silent, noSound }
 
   let player: Player, sound = Sound(), source: CardSource
   private let store: UserDefaults?, simulated: Bool
@@ -97,7 +97,7 @@ final class Model: ObservableObject {
 
   private func begin() {
     guard let c = card else { return }; run += 1; let me = run, m = order[min(attempt, order.count - 1)]
-    retry?.cancel(); firstFrame = false; sawPicture = false; blackSince = nil; if hint != .heat { hint = nil }; mode = m; phase = .starting; sound.stop()
+    retry?.cancel(); firstFrame = false; sawPicture = false; blackSince = nil; quiet = 0; if hint != .heat { hint = nil }; mode = m; phase = .starting; sound.stop()
     source.start(c, m, run: me) { [weak self] e in DispatchQueue.main.async { guard let self, self.run == me else { return }; if let e { self.recover(e) } } }
     // Some cards list modes they cannot deliver. No picture in four seconds: try the next size.
     DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
@@ -119,7 +119,7 @@ final class Model: ObservableObject {
   }
   private func close() { run += 1; retry?.cancel(); source.stop(); sound.stop(); card = nil; mode = nil; hint = nil; if let a = activity { ProcessInfo.processInfo.endActivity(a); activity = nil } }
   func quit() { close() }
-  func dismissHint() { hint = nil; blackSince = .distantFuture }
+  func dismissHint() { if hint == .noSound { quiet = -.max }; hint = nil; blackSince = .distantFuture }
 
   // MARK: Once a second
 
@@ -128,16 +128,19 @@ final class Model: ObservableObject {
     guard phase == .playing || phase == .noPicture else { return }
     if r.frames == 0, phase == .playing { stillness += 1; if stillness == 3 { recover("no frames for three seconds") } } else { stillness = 0; if r.frames > 0, phase == .noPicture { phase = .playing } }
     // Copy protection shows up as a perfectly black, silent picture.
-    let sig = player.signal, snd = sound.state
+    let sig = player.signal, snd = sound.state, ear = sound.listen()
     if sig.brightest > 26 || snd.heard { sawPicture = true; if hint == .black { hint = nil } }
     if !sawPicture, r.frames > 0 { if blackSince == nil { blackSince = Date() } else if let b = blackSince, Date().timeIntervalSince(b) > 5, hint == nil || hint == .slowPort || hint == .slowCable { hint = .black } }
+    // Even a quiet game is never exact zeros for long: then the console sends its sound somewhere else.
+    if ear.alive > 0 { quiet = min(quiet, 0); if hint == .noSound { hint = nil } }
+    else if ear.seen > 0, sig.brightest > 26, quiet >= 0 { quiet += 1; if quiet >= 10, hint == nil { hint = .noSound } }
     let mid = { (v: [Double]) in v.isEmpty ? 0 : v.sorted()[v.count / 2] }, d = mid(r.delay)
     if d > 0 { sound.follow(pictureDelay: d) }
     if showDetails || logged < 40 {
       let s = snd.core, out = snd.outputMs
       details = String(format: "%d in · %d new · %d shown · %d filled in · %d dropped\npicture %.0f ms · sound %.0f ms · %@\ngraphics %.0f%% · %@ %@", r.frames, r.new, r.shown.count, r.made, r.dropped, d, s.delayMs + out, snd.format.isEmpty ? "no sound" : snd.format, r.gpu * 100, sig.code, player.level == .full ? "full quality" : "\(player.level)")
-      if !simulated { logged += 1; if logged < 40 { Log.write(details.replacingOccurrences(of: "\n", with: " · ") + " · gaps \(s.gaps) · brightest \(sig.brightest) · range \(sig.fullRange ? "full" : "tv")") } }
+      if !simulated { logged += 1; if logged < 40 { Log.write(details.replacingOccurrences(of: "\n", with: " · ") + " · gaps \(s.gaps) · jumps \(s.skips) · loudest \(ear.peak) · raw \(ear.alive)/\(ear.seen) bytes not zero · brightest \(sig.brightest) · range \(sig.fullRange ? "full" : "tv")") } }
     }
   }
-  private var asking: Access.Step?, stillness = 0, logged = 0
+  private var asking: Access.Step?, stillness = 0, logged = 0, quiet = 0
 }

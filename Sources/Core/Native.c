@@ -9,7 +9,7 @@ enum { TAPS = 64, PHASES = 512, CAP = 1 << 16, MASK = CAP - 1 };
 struct SCSound {
   float *ring, *table;            // stereo pairs; PHASES+1 filters of TAPS
   _Atomic uint64_t w, r;
-  _Atomic float volume; _Atomic double hold;
+  _Atomic float volume; _Atomic double hold; _Atomic int block; // the largest piece the card sends at once
   double in, out, frac, trim, glide, drift, margin;
   int64_t low; int seen, calm; bool playing; float gain;
   int64_t leap; int leapAt, leapFor; // a catch-up jump in progress: how far, and how much of its cross-fade is done
@@ -42,6 +42,7 @@ void sc_sound_write(SCSound *s, const float *l, const float *r, int stride, int 
   uint64_t w = atomic_load_explicit(&s->w, memory_order_relaxed), rd = atomic_load_explicit(&s->r, memory_order_acquire);
   if (w - rd + n + TAPS > CAP) return; // nobody is listening (output asleep): keep what is there
   for (int i = 0; i < n; i++) { uint64_t k = ((w + i) & MASK) * 2; s->ring[k] = l[i * stride]; s->ring[k + 1] = r[i * stride]; }
+  if (n > atomic_load_explicit(&s->block, memory_order_relaxed)) atomic_store_explicit(&s->block, n, memory_order_relaxed);
   atomic_store_explicit(&s->w, w + n, memory_order_release);
 }
 
@@ -54,6 +55,8 @@ static inline void sample(const SCSound *s, uint64_t r, const float *t, float m,
 void sc_sound_read(SCSound *s, float *L, float *R, int n) {
   uint64_t w = atomic_load_explicit(&s->w, memory_order_acquire), r = atomic_load_explicit(&s->r, memory_order_relaxed);
   double base = s->in / s->out, hold = atomic_load_explicit(&s->hold, memory_order_relaxed) * s->in / 1000;
+  // The two clocks slide past each other, so now and then a whole piece arrives just after it was needed.
+  double least = fmin(s->in * .025, fmax(s->in * .005, atomic_load_explicit(&s->block, memory_order_relaxed) + s->in * .001)); if (s->margin < least) s->margin = least;
   double want = s->margin > hold ? s->margin : hold;
   int64_t have = (int64_t)(w - r) - TAPS, need = (int64_t)ceil(n * base * 1.003) + 1;
   if (!s->playing && have >= need + (int64_t)want) { s->playing = true; s->low = INT64_MAX; s->seen = 0; }
@@ -90,10 +93,11 @@ void sc_sound_read(SCSound *s, float *L, float *R, int n) {
     // Late for a whole second by more than anyone's clock can explain: something paused. At 0.2 % that would take most
     // of a minute, so fade over to the present within 10 ms instead.
     if (e > .025 && !s->leap) { s->leap = s->low - (int64_t)want; s->leapAt = 0; s->leapFor = (int)(s->out * .01); atomic_fetch_add_explicit(&s->skips, 1, memory_order_relaxed); e = 0; }
-    s->drift += e * .0025; s->drift = fmax(-.0015, fmin(.0015, s->drift));
-    s->trim = fmax(-.002, fmin(.002, e * .06 + s->drift));
+    // Learn the clocks' difference only near the target. Learning during a long approach overshoots it and runs dry.
+    if (fabs(e) < .006) { s->drift += e * .0009; s->drift = fmax(-.0015, fmin(.0015, s->drift)); }
+    s->trim = fmax(-.002, fmin(.002, e * (e < 0 ? .2 : .06) + s->drift));
     atomic_store_explicit(&s->sDelay, (left + TAPS / 2) * 1000.0 / s->in, memory_order_relaxed); atomic_store_explicit(&s->sPpm, s->trim * 1e6, memory_order_relaxed);
-    if (++s->calm > 120 && s->margin > s->in * .005) { s->margin -= s->in * .001; s->calm = 60; } // two clean minutes: try less delay
+    if (++s->calm > 120 && s->margin > least) { s->margin -= s->in * .001; s->calm = 60; } // two clean minutes: try less delay
     s->low = INT64_MAX; s->seen = 0;
   }
   atomic_store_explicit(&s->sMargin, want * 1000 / s->in, memory_order_relaxed); atomic_store_explicit(&s->sPlaying, s->playing, memory_order_relaxed);

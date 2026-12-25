@@ -123,6 +123,15 @@ func sound() {
   }
   /// The speakers stop asking for a moment (a busy Mac, a new output), so sound piles up. It must be back on time within three seconds, without a click.
   /// The level is reported once a second, so it is read after four. Gaps count from ten seconds on, as in every sound test: before that the size of the reserve is still being learned.
+  // Real card, 25 December: starts late, the picture then gets faster, and the sound ran dry on its way down.
+  func settle(_ ppm: Double, from hold: Double) {
+    let s = sc_sound_new(48000, 48000)!; sc_sound_hold(s, hold); var t = 0.0, next = 0.0, l = [Float](repeating: 0.1, count: 512), o = l, q = l, low = 1e9, early = UInt64(0)
+    while t < 150 {
+      while next <= t { sc_sound_write(s, l, l, 1, 512); next += 512 / (48000 * (1 + ppm / 1e6)) }
+      sc_sound_read(s, &o, &q, 512); if t > 6 { sc_sound_hold(s, 0); low = min(low, sc_sound_state(s).delayMs) } else { early = sc_sound_state(s).gaps }; t += 512 / 48000.0 }
+    let gaps = sc_sound_state(s).gaps - early, end = sc_sound_state(s).delayMs; l = []; sc_sound_free(s)
+    check(gaps == 0 && end < 22, String(format: "sound %.0f ms late settles without running dry, clocks %.0f ppm apart: %d gaps, lowest %.1f ms, ends at %.1f", hold, ppm, gaps, low, end))
+  }
   func pause(_ ms: Double, hold: Double) {
     let s = sc_sound_new(48000, 48000)!; sc_sound_hold(s, hold); var t = 0.0, next = 0.0, phase = 0.0, l = [Float](repeating: 0, count: 480), o = [Float](repeating: 0, count: 512), q = o, before = 0.0, late = 0.0, step: Float = 0, last: Float = 0, k = 0, early = UInt64(0)
     while t < 60 {
@@ -138,7 +147,7 @@ func sound() {
     check(late < before + 26 && step < 0.09 && gaps == 0, String(format: "speakers pause %.0f ms again and again: sound is %.0f ms, was %.0f before, %d gaps, largest step %.3f", ms, late, before, gaps, step))
   }
   let jobs: [() -> Void] = [
-    { pause(40, hold: 0) }, { pause(90, hold: 15) }, { pause(200, hold: 0) },
+    { settle(0, from: 24) }, { settle(300, from: 24) }, { settle(-300, from: 24) }, { settle(-900, from: 24) }, { pause(40, hold: 0) }, { pause(90, hold: 15) }, { pause(200, hold: 0) },
     { run("same clocks, 48 kHz", inRate: 48000, outRate: 48000, ppm: 0, chunk: 512, pull: 512, jitter: 0.001, maxDelay: 25) },
     { run("card 150 ppm fast", inRate: 48000, outRate: 48000, ppm: 150, chunk: 512, pull: 512, jitter: 0.001, maxDelay: 25) },
     { run("card 300 ppm slow", inRate: 48000, outRate: 48000, ppm: -300, chunk: 480, pull: 512, jitter: 0.002, maxDelay: 28) },

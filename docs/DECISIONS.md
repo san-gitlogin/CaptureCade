@@ -134,3 +134,14 @@ the camera and microphone permission to them. **Checked:** no match in the US tr
 **Not checked:** the registers of India and Europe, and names that merely sound alike.
 
 - `the old name is gone, the permission identity is not`
+
+## D-16 · 2026-12-25 · Empty sound is said out loud, and one piece is kept in reserve
+
+The first real console gave a perfect picture and only zeros as sound. The app stayed quiet about it. Even a quiet game is not
+exact zeros for long, so ten such seconds with a visible picture bring a hint; it goes away with the first real sound.
+In the same session the sound ran dry once: the clock correction kept learning during a long approach and overshot, and 5 ms
+of reserve is less than the 10.7 ms piece this card sends. Now it learns only near the target and keeps one piece.
+
+- `picture but empty sound: explains after ten seconds`
+- `late settles without running dry`
+- `the game can be heard`

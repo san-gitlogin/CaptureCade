@@ -104,6 +104,7 @@ STORIES = [
     ("card on a USB 2 port: plays and explains", "--sim usb2", 6, lambda r: r["phase"] == "playing" and r["hint"] == "slowPort"),
     ("USB 2 speed although plugged straight in: names the cable", "--sim usb2direct", 6, lambda r: r["phase"] == "playing" and r["hint"] == "slowCable"),
     ("black picture: explains after five seconds", "--sim black", 9, lambda r: r["hint"] == "black" and r["phase"] == "playing"),
+    ("picture but empty sound: explains after ten seconds", "--sim nosound", 14, lambda r: r["phase"] == "playing" and r["hint"] == "noSound" and not r["heard"]),
     ("card sends nothing: tries other modes, then says so", "--sim silent", 15, lambda r: r["phase"] == "noPicture"),
     ("unplugged and plugged back in", "--sim replug", 11, lambda r: r["phase"] == "playing" and r["shown"] > 25 and r["heard"]),
     ("the sound device appears after the picture", "--sim latesound", 7, lambda r: r["phase"] == "playing" and r["heard"] and r["soundGaps"] == 0 and r["shown"] > 57),
@@ -206,6 +207,7 @@ def card():
     note("card", "every frame arrives", r["in"] > rate * 0.985, f"{r['in']:.1f} of {rate:.0f} a second, longest wait {r['arrivalMax']:.0f} ms")
     note("card", "none are dropped", r["dropped"] == 0, f"{r['dropped']:.0f}")
     note("card", "sound is connected", bool(r["sound"]), r["sound"] or "none: allow the microphone for CaptureCade (its log says why)")
+    if r["sound"] and r["brightest"] >= 27: note("card", "the game can be heard", bool(r["heard"]), "" if r["heard"] else "the card delivers only zeros: check the console's sound output")
     if r["sound"]:
         note("card", "sound without gaps", r["soundGaps"] == 0, f"{r['soundGaps']} gaps, {r['soundDelay']:.0f} ms")
         l = run(14, "--late-sound", "5") or {}; (REPORTS / "card-late.json").write_text(json.dumps(l, indent=1))

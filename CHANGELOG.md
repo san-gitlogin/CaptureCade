@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+
+- When the picture arrives but its sound is only zeros, the app says so after ten seconds and names the console's settings.
+- Sound no longer runs dry about 40 seconds after the start: it settles on its delay without overshooting, and keeps one whole piece from the card in reserve (about 6 ms more).
+- The log shows how loud the card's sound is, so a silent console can be told from a fault in the app.
+
 ## 0.4.0
 
 - The app is now called CaptureCade (it was Silicon Capture). Permissions and settings carry over.

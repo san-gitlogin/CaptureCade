@@ -29,7 +29,7 @@ final class SimCard: CardSource {
     t.setEventHandler { [self] in let now = CACurrentMediaTime(), k = Int((now - t0) * min(game, m.rate) + 0.02); onFrame?(loop[k % loop.count], now, live) }; t.resume(); timer = t
     let d = AudioStreamBasicDescription(mSampleRate: 48000, mFormatID: kAudioFormatLinearPCM, mFormatFlags: 12, mBytesPerPacket: 4, mFramesPerPacket: 1, mBytesPerFrame: 4, mChannelsPerFrame: 2, mBitsPerChannel: 16, mReserved: 0)
     let s = DispatchSource.makeTimerSource(flags: .strict, queue: sq); s.schedule(deadline: .now(), repeating: 480.0 / 48000, leeway: .nanoseconds(0)); var pcm = [Int16](repeating: 0, count: 960), phase = 0.0
-    s.setEventHandler { [self] in guard soundOpen else { return }; for i in 0..<480 { let v = black ? 0 : Int16(3000 * sin(phase)); phase += 2 * .pi * 440 / 48000; pcm[2 * i] = v; pcm[2 * i + 1] = v }
+    s.setEventHandler { [self] in guard soundOpen else { return }; for i in 0..<480 { let v = black || story == "nosound" ? 0 : Int16(3000 * sin(phase)); phase += 2 * .pi * 440 / 48000; pcm[2 * i] = v; pcm[2 * i + 1] = v }
       pcm.withUnsafeMutableBytes { var l = AudioBufferList(mNumberBuffers: 1, mBuffers: AudioBuffer(mNumberChannels: 2, mDataByteSize: 1920, mData: $0.baseAddress)); withUnsafeMutablePointer(to: &l) { onSound?(UnsafeMutableAudioBufferListPointer($0), d, 480) } } }
     let late = soundAfter; sq.async { self.soundThere = late == 0; self.soundOpen = late == 0 }; s.resume(); tone = s
     if late > 0 { sq.asyncAfter(deadline: .now() + late) { [self] in soundThere = true; DispatchQueue.main.async { self.onCards?() } } } } }
