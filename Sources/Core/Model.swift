@@ -131,15 +131,16 @@ final class Model: ObservableObject {
     let sig = player.signal, snd = sound.state, ear = sound.listen()
     if sig.brightest > 26 || snd.heard { sawPicture = true; if hint == .black { hint = nil } }
     if !sawPicture, r.frames > 0 { if blackSince == nil { blackSince = Date() } else if let b = blackSince, Date().timeIntervalSince(b) > 5, hint == nil || hint == .slowPort || hint == .slowCable { hint = .black } }
-    // Even a quiet game is never exact zeros for long: then the console sends its sound somewhere else.
-    if ear.alive > 0 { quiet = min(quiet, 0); if hint == .noSound { hint = nil } }
-    else if ear.seen > 0, sig.brightest > 26, quiet >= 0 { quiet += 1; if quiet >= 10, hint == nil { hint = .noSound } }
+    // Even a quiet game is never perfectly still for long: then the console sends its sound somewhere else.
+    if ear.moving >= 5 { quiet = min(quiet, 0); if hint == .noSound { hint = nil } }
+    else if ear.pieces > 0, sig.brightest > 26, quiet >= 0 { quiet += 1; if quiet >= 10, hint == nil { hint = .noSound } }
     let mid = { (v: [Double]) in v.isEmpty ? 0 : v.sorted()[v.count / 2] }, d = mid(r.delay)
     if d > 0 { sound.follow(pictureDelay: d) }
-    if showDetails || logged < 40 {
+    let note = !simulated && (logged < 40 || logged % 30 == 0); if !simulated { logged += 1 } // every second at first, then twice a minute
+    if showDetails || note {
       let s = snd.core, out = snd.outputMs
       details = String(format: "%d in · %d new · %d shown · %d filled in · %d dropped\npicture %.0f ms · sound %.0f ms · %@\ngraphics %.0f%% · %@ %@", r.frames, r.new, r.shown.count, r.made, r.dropped, d, s.delayMs + out, snd.format.isEmpty ? "no sound" : snd.format, r.gpu * 100, sig.code, player.level == .full ? "full quality" : "\(player.level)")
-      if !simulated { logged += 1; if logged < 40 { Log.write(details.replacingOccurrences(of: "\n", with: " · ") + " · gaps \(s.gaps) · jumps \(s.skips) · loudest \(ear.peak) · raw \(ear.alive)/\(ear.seen) bytes not zero · brightest \(sig.brightest) · range \(sig.fullRange ? "full" : "tv")") } }
+      if note { Log.write(details.replacingOccurrences(of: "\n", with: " · ") + " · gaps \(s.gaps) · jumps \(s.skips) · sound swing \(ear.swing), moving in \(ear.moving) of \(ear.pieces) pieces · brightest \(sig.brightest) · range \(sig.fullRange ? "full" : "tv")") }
     }
   }
   private var asking: Access.Step?, stillness = 0, logged = 0, quiet = 0

@@ -13,7 +13,7 @@ final class Sound {
     /// True when a lone 96 kHz channel is really 48 kHz stereo.
     var mislabelled: (Int, Double) -> Bool = { _, _ in false } }
   // Everything below is touched on `gate` only.
-  private var wish = Settings(), heardSomething = false, loudest: Float = 0, bytesSeen = 0, bytesAlive = 0, depth = 0, format = "", hold = 0.0
+  private var wish = Settings(), heardSomething = false, loudest: Float = 0, pieces = 0, moving = 0, movedEver = 0, depth = 0, format = "", hold = 0.0
   func change(_ f: @escaping (inout Settings) -> Void) { gate.async { [self] in f(&wish); if let core { sc_sound_volume(core, loudness) } } }
   private var loudness: Float { wish.muted ? 0 : curve(wish.volume) }
   private func curve(_ v: Float) -> Float { v * v } // even steps to the ear
@@ -36,16 +36,17 @@ final class Sound {
     engine.prepare(); do { try engine.start(); node = n; core = c } catch { Log.write("sound output: \(error.localizedDescription)"); sc_sound_free(c) }
     sc_sound_free(old)
   }
-  func stop() { gate.async { [self] in engine.stop(); if let node { engine.detach(node) }; sc_sound_free(core); core = nil; node = nil; inRate = 0; heardSomething = false; format = ""; depth = 0 } }
+  func stop() { gate.async { [self] in engine.stop(); if let node { engine.detach(node) }; sc_sound_free(core); core = nil; node = nil; inRate = 0; heardSomething = false; movedEver = 0; format = ""; depth = 0 } }
 
   /// Keeps sound with the picture. Bluetooth headphones are already later than the picture; nothing is added then.
   func follow(pictureDelay ms: Double) { gate.async { [self] in
     let out = (engine.outputNode.presentationLatency + engine.outputNode.auAudioUnit.latency) * 1000, want = max(0, min(80, ms - out)); guard abs(want - hold) > 4 else { return }
     hold = want; if let core { sc_sound_hold(core, want) } } }
-  struct State { var core: SCSoundState, outputMs: Double, heard: Bool, format: String, peak: Float = 0, seen = 0, alive = 0 }
-  var state: State { gate.sync { State(core: core.map { sc_sound_state($0) } ?? SCSoundState(), outputMs: engine.outputNode.presentationLatency * 1000, heard: heardSomething, format: format, peak: loudest, seen: bytesSeen, alive: bytesAlive) } }
-  /// The loudest sample and the raw bytes since the last call: tells a silent console from sound we misread.
-  func listen() -> (peak: Float, seen: Int, alive: Int) { gate.sync { defer { loudest = 0; bytesSeen = 0; bytesAlive = 0 }; return (loudest, bytesSeen, bytesAlive) } }
+  struct State { var core: SCSoundState, outputMs: Double, heard: Bool, format: String }
+  var state: State { gate.sync { State(core: core.map { sc_sound_state($0) } ?? SCSoundState(), outputMs: engine.outputNode.presentationLatency * 1000, heard: heardSomething, format: format) } }
+  /// Since the last call: the widest swing, how many pieces came, and how many moved. A card without sound may send zeros
+  /// or any other fixed number, so only movement counts as sound.
+  func listen() -> (swing: Float, pieces: Int, moving: Int) { gate.sync { defer { loudest = 0; pieces = 0; moving = 0 }; return (loudest, pieces, moving) } }
 
   /// Any PCM a card can send: 16, 24 or 32 bit, float, planar or not, one to eight channels.
   func feed(_ list: UnsafeMutableAudioBufferListPointer, _ d: AudioStreamBasicDescription, frames: Int) { gate.sync { accept(list, d, frames) } }
@@ -66,7 +67,7 @@ final class Sound {
       default: return 0 }
     }
     let pairs = wish.mislabelled(channels, d.mSampleRate), n = pairs ? real / 2 : real; if scratch.count < n * 2 { scratch = [Float](repeating: 0, count: n * 2) }
-    var peak: Float = 0
+    var top: Float = -9, bottom: Float = 9, topR: Float = -9, bottomR: Float = 9
     for i in 0..<n {
       var l: Float, r: Float
       if pairs { l = read(0, 2 * i + 1); r = read(0, 2 * i) }                 // the card also sends right before left
@@ -76,11 +77,10 @@ final class Sound {
         for s in stride(from: 4, to: channels, by: 2) { l += read(s, i) * 0.7071; r += read(s + 1, i) * 0.7071 }; l *= 0.6; r *= 0.6
       } else { l = read(0, i); r = read(1, i) }                                 // 4 channels: AVerMedia repeats 1-2 on 3-4, with crackle
       if wish.swapSides { swap(&l, &r) }
-      scratch[2 * i] = l; scratch[2 * i + 1] = r; peak = max(peak, abs(l), abs(r))
+      scratch[2 * i] = l; scratch[2 * i + 1] = r; top = max(top, l); bottom = min(bottom, l); topR = max(topR, r); bottomR = min(bottomR, r)
     }
-    if peak > 0.0005 { heardSomething = true }
-    loudest = max(loudest, peak)
-    for b in list { guard let p = b.mData else { continue }; let raw = UnsafeRawBufferPointer(start: p, count: Int(b.mDataByteSize)); bytesSeen += raw.count; bytesAlive += raw.reduce(0) { $0 + ($1 == 0 ? 0 : 1) } }
+    let swing = max(top - bottom, topR - bottomR); loudest = max(loudest, swing); pieces += 1
+    if swing > 0.0005 { moving += 1; movedEver += 1; if movedEver >= 5 { heardSomething = true } } // one step from level to level is not sound
     let rate = pairs ? d.mSampleRate / 2 : d.mSampleRate
     if bits != depth { depth = bits; format = "\(channels) ch, \(Int(d.mSampleRate)) Hz, \(bits) bit" } // macOS may change it after the first piece
     if rate != inRate || core == nil { format = "\(channels) ch, \(Int(d.mSampleRate)) Hz, \(bits) bit"; Log.write("sound arrives as \(format), flags \(d.mFormatFlags), \(d.mBytesPerFrame) bytes a frame; \(frames) frames in \(list.map { Int($0.mDataByteSize) }) bytes"); open(rate) }
