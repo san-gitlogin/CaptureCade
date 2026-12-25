@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.1
+
+- Soft edges: a camera can fade into the game, slightly, medium or strongly. No measurable cost.
+- A camera is called On only when its pictures arrive. A covered lens, one that sends nothing, one that is away and one without permission each have their own words in the menu and the panel.
+- Such a camera gives up its place to the others and comes back by itself. A stream never shows an empty box.
+- Pulling a camera to an edge snaps much earlier.
+
 ## 0.8.0
 
 - Fixed places for cameras, like snapping windows: left, right, above, below or on both sides. The game gets an area of its own and is never cut. Pick one from the camera menu or the menu bar panel, press L for the next, or pull a camera to an edge of the window and let go.

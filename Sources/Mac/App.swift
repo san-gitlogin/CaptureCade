@@ -51,7 +51,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     model.look(); cameras.begin(); if let n = value("--live-camera"), let d = Cameras.connected().first(where: { $0.name == n && $0.kind == .card }) { cameras.add(d) } // tests: a capture card stands in, never a person's camera
     if args.contains("--list-cameras") { Log.on = true; Log.write("cameras: " + Cameras.connected().map { "\($0.name) (\($0.kind))" }.joined(separator: ", ") + " | offered: " + Layout.offered(Cameras.connected(), game: model.card?.id, used: []).map(\.name).joined(separator: ", ")) }
     if let s = value("--split").flatMap(Layout.Split.init) { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.cameras.snap(s) } }
-    if args.contains("--chatty") { Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in guard let self else { return }; Log.write("test: camera pictures so far " + self.cameras.looks.compactMap { c in (self.cameras.feeds[c.id] as? LiveFeed).map { "\($0.count) of \(String(format: "%.2f", $0.ratio))" } }.joined(separator: ", ") + " | tiles \(self.stage.count.over)+\(self.stage.count.apart), layout \(self.cameras.split)") } }
+    if let v = value("--soft-beat").flatMap(Double.init) { var on = false; let was = cameras.looks; Timer.scheduledTimer(withTimeInterval: v, repeats: true) { [weak self] _ in on.toggle(); for c in was { var n = c; n.soft = on ? 0.6 : 0; self?.cameras.set(n, done: false) }; Log.write("test: soft edges \(on ? "on" : "off")") } }
+    if args.contains("--snap-test") { // the owner's own cameras and game: every layout in turn, timed to the glass
+      var began = 0.0, want = CGRect.zero, seen = false, k = 0; let order: [Layout.Split] = [.left, .right, .top, .bottom, .sides, .over, .left, .over], was = cameras.split
+      player.onArea = { a, w in DispatchQueue.main.async { if !seen, a == want { seen = true; Log.write(String(format: "SNAP on the glass after %.0f ms, picture %d wide", (CACurrentMediaTime() - began) * 1e3, w)) } } }
+      window.level = .floating; window.orderFrontRegardless(); Timer.scheduledTimer(withTimeInterval: 1.6, repeats: true) { [weak self] t in guard let self else { return }; if k == order.count { t.invalidate(); self.cameras.snap(was); self.player.onArea = nil; self.window.level = .normal; Log.write("SNAP done"); return }
+        seen = false; began = CACurrentMediaTime(); self.cameras.snap(order[k]); want = self.player.area; Log.write(String(format: "SNAP %@: %.1f ms of the main thread", order[k].rawValue, (CACurrentMediaTime() - began) * 1e3)); k += 1 } }
+    if args.contains("--chatty") { Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in self?.reportCameras() } }
     model.chatty = args.contains("--chatty"); if let b = value("--camera-beat").flatMap(Double.init) { Timer.scheduledTimer(withTimeInterval: b, repeats: true) { [weak self] _ in self?.cameras.shown.toggle(); Log.write("test: cameras \(self?.cameras.shown == true ? "on" : "off")") } }; if let n = pretend { for i in 0..<n { cameras.add(Card(id: "pretend \(i)", name: "Demo Camera \(i + 1)")) } }
   }
   private var menuBar: MenuBar?, cameras: Cameras!, stage: Stage!
@@ -86,6 +92,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { true }
   func applicationShouldTerminate(_ a: NSApplication) -> NSApplication.TerminateReply { quitting = true; model?.quit(); return .terminateNow }
 
+  /// Tests only. Numbers, never pictures.
+  private func reportCameras() { for (i, c) in cameras.looks.enumerated() {
+    let place = stage.place(c.id).map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))x\(Int($0.height))" } ?? "none"
+    Log.write("test: camera \(i + 1) \(cameras.states[c.id]?.word ?? "-"): \((cameras.feeds[c.id] as? LiveFeed)?.health ?? "no feed"), tile \(place)") } }
   @objc func nextLayout() { cameras.nextSplit() }
   @objc func toggleCameras() { cameras.shown.toggle() }
   @objc func mute() { model.muted.toggle() }

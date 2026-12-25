@@ -37,6 +37,8 @@ final class Player: NSObject {
   /// Where in the window the game goes, in parts of it. Apart from the settings, because dragging a divider must not restart the pacing.
   var area: CGRect { get { lock.withLock { _area } } set { let new = lock.withLock { let n = _area != newValue; _area = newValue; return n }; if new { redraw() } } }
   private var _area = CGRect(x: 0, y: 0, width: 1, height: 1)
+  /// Tests only: hears when the first picture in a new area is on the glass, and when a sharper one for its size follows.
+  var onArea: ((CGRect, Int) -> Void)?
   var signal: Signal { lock.withLock { _signal } }
   var level: Governor.Level { lock.withLock { governor.level } }
   func take() -> Report { lock.withLock { let r = report; report = Report(); return r } }
@@ -189,6 +191,7 @@ final class Player: NSObject {
     let made = step.t < 0.999 && step.content.flow != nil, t = engine.picture(step.content, at: step.t, in: cb)
     if set.burden > 0 { for _ in 0..<set.burden { _ = engine.picture(step.content, at: step.t, in: cb); engine.show(t, on: d.texture, in: cb, shape: ratio, best: best, area: area) } }
     engine.show(t, on: d.texture, in: cb, shape: ratio, best: best, area: area)
+    if let onArea { let wide = t.width; d.addPresentedHandler { _ in onArea(area, wide) } }
     d.addPresentedHandler { [weak self] x in guard x.presentedTime > 0 else { return }
       self?.note { $0.shown.append(x.presentedTime); if made { $0.made += 1 } else { $0.delay.append((x.presentedTime - step.arrival) * 1e3) } } }
     // Waiting for a free buffer is the screen's pace, not a slow chip: the clock for the governor starts after it.

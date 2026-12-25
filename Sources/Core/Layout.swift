@@ -16,6 +16,8 @@ struct CameraLook: Codable, Equatable, Identifiable {
   var zoom = 1.0, panX = 0.0, panY = 0.0
   /// Hidden is off: the camera stops, and so does its light.
   var hidden = false, locked = false, apart = false
+  /// Edges that fade into the game: 0 is sharp, 1 fades far in.
+  var soft = 0.0
   init(id: String, name: String) { self.id = id; self.name = name }
 
   // Settings written by an older or newer version still open: what is missing keeps its default.
@@ -23,7 +25,7 @@ struct CameraLook: Codable, Equatable, Identifiable {
     let c = try d.container(keyedBy: CodingKeys.self); id = try c.decode(String.self, forKey: .id); name = try c.decode(String.self, forKey: .name)
     func v<T: Decodable>(_ k: CodingKeys, _ or: T) -> T { (try? c.decodeIfPresent(T.self, forKey: k)) ?? or }
     x = v(.x, 0.5); y = v(.y, 0.5); width = v(.width, 0.24); shape = v(.shape, .wide); edge = v(.edge, .none); corner = v(.corner, 0.12); opacity = v(.opacity, 1); mirror = v(.mirror, false); shadow = v(.shadow, true)
-    zoom = v(.zoom, 1); panX = v(.panX, 0); panY = v(.panY, 0); hidden = v(.hidden, false); locked = v(.locked, false); apart = v(.apart, false); self = Layout.kept(self)
+    zoom = v(.zoom, 1); panX = v(.panX, 0); panY = v(.panY, 0); hidden = v(.hidden, false); locked = v(.locked, false); apart = v(.apart, false); soft = v(.soft, 0); self = Layout.kept(self)
   }
 }
 
@@ -47,7 +49,7 @@ enum Layout {
     var c = c; func sane(_ v: Double, _ or: Double) -> Double { v.isFinite ? v : or }
     c.width = min(max(sane(c.width, 0.24), least), min(1, c.shape.ratio / ratio)); let h = height(c, ratio)
     c.x = min(max(sane(c.x, 0.5), c.width / 2), 1 - c.width / 2); c.y = min(max(sane(c.y, 0.5), h / 2), 1 - h / 2)
-    c.zoom = min(max(sane(c.zoom, 1), 1), 4); c.panX = min(max(sane(c.panX, 0), -1), 1); c.panY = min(max(sane(c.panY, 0), -1), 1); c.opacity = min(max(sane(c.opacity, 1), 0.2), 1); c.corner = min(max(sane(c.corner, 0.12), 0), 0.5); return c
+    c.zoom = min(max(sane(c.zoom, 1), 1), 4); c.panX = min(max(sane(c.panX, 0), -1), 1); c.panY = min(max(sane(c.panY, 0), -1), 1); c.opacity = min(max(sane(c.opacity, 1), 0.2), 1); c.corner = min(max(sane(c.corner, 0.12), 0), 0.5); c.soft = min(max(sane(c.soft, 0), 0), 1); return c
   }
   /// Moves by points. Within `reach` it settles on the picture's edges, margins and middle, and in line with other cameras.
   static func moved(_ c: CameraLook, by d: CGSize, in p: CGRect, others: [CameraLook] = [], reach: Double = 9) -> (CameraLook, [Guide]) {
@@ -130,7 +132,7 @@ enum Layout {
     let v: Double; switch s { case .left: v = (q.x - b.minX) / b.width; case .right: v = (b.maxX - q.x) / b.width; case .top: v = (q.y - b.minY) / b.height; case .bottom: v = (b.maxY - q.y) / b.height; case .sides: v = 2 * min(q.x - b.minX, b.maxX - q.x) / b.width; case .over: v = usualShare }
     return min(max(v, shares.lowerBound), shares.upperBound) }
   /// Which side a camera snaps to when it is let go here: only right at an edge, so that placing one near it stays easy.
-  static func edge(_ q: CGPoint, in b: CGRect, reach: Double = 16) -> Split? {
+  static func edge(_ q: CGPoint, in b: CGRect, reach: Double = 36) -> Split? {
     let d: [(Split, Double)] = [(.left, q.x - b.minX), (.right, b.maxX - q.x), (.top, q.y - b.minY), (.bottom, b.maxY - q.y)]; return d.min { $0.1 < $1.1 }.flatMap { $0.1 <= reach ? $0.0 : nil } }
 
   /// Where a window goes on another display: the same size if it fits, otherwise smaller in the same shape, in the middle.
@@ -139,4 +141,15 @@ enum Layout {
   /// Which devices may be laid over the game. Never the card the game comes from; a second capture card is fine, many use one for a big camera.
   static func offered(_ all: [Card], game: String?, used: Set<String>) -> [Card] {
     let cards = all.filter { $0.kind == .card }; return all.filter { c in c.id != game && !used.contains(c.id) && !(c.kind == .card && cards.count < 2) } }
+}
+
+/// Watches what a camera really delivers, once a second. "Running" is only what the system claims.
+struct CameraWatch {
+  enum Verdict: Equatable { case fine, black, silent }
+  private var last = -1, still = 0, dark = 0, tries = 0, sinceTry = 0; private(set) var verdict = Verdict.fine
+  /// `pictures` so far, and whether the newest is pure black. Returns true when the camera should be started anew.
+  mutating func second(pictures: Int, black: Bool) -> Bool {
+    if pictures == last { still += 1 } else { still = 0; tries = 0; dark = black ? dark + 1 : 0 }; last = pictures
+    verdict = still >= 3 ? .silent : dark >= 3 ? .black : .fine; guard verdict == .silent else { sinceTry = 0; return false }
+    sinceTry += 1; if sinceTry > [3, 6, 12, 30][min(tries, 3)] { sinceTry = 0; tries += 1; return true }; return false } // ever more patiently, but never giving up
 }

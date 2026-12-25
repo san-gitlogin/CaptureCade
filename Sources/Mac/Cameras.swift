@@ -5,7 +5,7 @@ import SwiftUI
 
 /// A running camera and the layer that shows it. The system draws that layer over the game: a camera never touches the
 /// game's own way to the screen.
-protocol Feed: AnyObject { var layer: CALayer { get }; var ratio: Double { get }; func start(); func stop() }
+protocol Feed: AnyObject { var layer: CALayer { get }; var ratio: Double { get }; var delivered: (count: Int, black: Bool) { get }; func start(); func stop() }
 
 /// Pictures that come from somewhere else, shown at once by a layer of the system.
 final class Shower { let layer = AVSampleBufferDisplayLayer()
@@ -35,12 +35,19 @@ final class LiveFeed: Feed {
   let id: String; private let shower = Shower(), tell: (Cameras.State) -> Void; private(set) var ratio = 16.0 / 9; private(set) var count = 0; private var size = (0, 0), falls = 0, wanted = false
   var layer: CALayer { shower.layer }
   init(id: String, tell: @escaping (Cameras.State) -> Void) { self.id = id; self.tell = tell }
-  func start() { wanted = true; tell(.starting); Helper.shared.begin(self) }
+  private var begun = false
+  func start() { wanted = true; if !begun { begun = true; tell(.starting) }; Helper.shared.begin(self) } // a later try is quiet: no empty box may flicker on a stream
   func stop() { wanted = false; Helper.shared.end(self) }
-  func said(_ s: String) { guard wanted else { return }; tell(s == "on" ? .on : s == "gone" ? .gone : s == "denied" ? .denied : .trouble) }
+  func said(_ s: String) { guard wanted else { return }; if s == "on" { return } // only a picture proves that
+    tell( s == "gone" ? .gone : s == "denied" ? .denied : .trouble) }
   /// The helper is gone. Once or twice it is simply started again.
+  var delivered: (count: Int, black: Bool) { (count, black) }
   func lost() { guard wanted else { return }; tell(.trouble); falls += 1; guard falls < 4 else { return }; DispatchQueue.main.asyncAfter(deadline: .now() + Double(falls)) { [weak self] in guard let self, self.wanted else { return }; self.start() } }
+  /// For the log, as numbers only: how bright the last picture was, and what the system layer says.
+  var health: String { let l = shower.layer; return "\(count) pictures, brightness \(bright), layer \(l.status == .failed ? "FAILED \(l.error?.localizedDescription ?? "")" : l.status == .rendering ? "rendering" : "unknown")\(l.isHidden ? " HIDDEN" : "")\(l.superlayer == nil ? " NOWHERE" : "") \(Int(l.frame.width))x\(Int(l.frame.height))" }
+  private(set) var bright = -1, black = false
   func picture(_ s: IOSurface) {
+    if count % 30 == 0 { s.lock(options: .readOnly, seed: nil); let p = s.baseAddressOfPlane(at: 0).assumingMemoryBound(to: UInt8.self), r = s.bytesPerRowOfPlane(at: 0); var t = 0, n = 0, top = 0; for y in stride(from: 8, to: s.heightOfPlane(at: 0), by: 40) { for x in stride(from: 8, to: s.widthOfPlane(at: 0), by: 40) { let v = Int(p[y * r + x]); t += v; top = max(top, v); n += 1 } }; bright = t / max(1, n); black = top <= 20; s.unlock(options: .readOnly, seed: nil) }
     var u: Unmanaged<CVPixelBuffer>?; CVPixelBufferCreateWithIOSurface(nil, unsafeBitCast(s, to: IOSurfaceRef.self), nil, &u); guard let b = u?.takeRetainedValue() else { return }
     CVBufferSetAttachment(b, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate); CVBufferSetAttachment(b, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate); CVBufferSetAttachment(b, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
     count += 1; if count % 300 == 0 { falls = 0 }; shower.show(b); let z = (s.width, s.height); if z != size, z.1 > 0 { size = z; DispatchQueue.main.async { self.ratio = Double(z.0) / Double(z.1); self.tell(.on) } } } // an iPhone turned upright changes shape
@@ -49,7 +56,10 @@ final class LiveFeed: Feed {
 /// For tests: thirty pictures a second through the same kind of system layer, and no real camera is ever touched.
 final class PretendFeed: Feed {
   private let shower = Shower(), q = DispatchQueue(label: "pretend camera"); private var timer: DispatchSourceTimer?, frames: [CVPixelBuffer] = [], hue: Int; private let tell: (Cameras.State) -> Void
-  let ratio = 16.0 / 9; var layer: CALayer { shower.layer }
+  let ratio = 16.0 / 9; var layer: CALayer { shower.layer }; private(set) var shownCount = 0
+  /// Tests play a camera that goes black or falls silent.
+  static var act: [Int: (count: Int?, black: Bool)] = [:]
+  var delivered: (count: Int, black: Bool) { let a = PretendFeed.act[hue]; return (a?.count ?? shownCount, a?.black ?? false) }
   init(_ n: Int, tell: @escaping (Cameras.State) -> Void) { hue = n; self.tell = tell }
   /// A head and shoulders swaying a little.
   private static func draw(_ k: Int, _ hue: Int) -> CVPixelBuffer {
@@ -64,15 +74,17 @@ final class PretendFeed: Feed {
   func start() { tell(.starting); q.async { [self] in
     if frames.isEmpty { for k in 0..<15 { frames.append(PretendFeed.draw(k, hue)) } }
     let t = DispatchSource.makeTimerSource(queue: q); var k = 0; t.schedule(deadline: .now(), repeating: 1.0 / 30, leeway: .milliseconds(2))
-    t.setEventHandler { [self] in shower.show(frames[k % 15]); k += 1 }
+    t.setEventHandler { [self] in shower.show(frames[k % 15]); k += 1; shownCount = k }
     t.resume(); timer = t; DispatchQueue.main.async { self.tell(.on) } } }
   func stop() { q.async { [self] in timer?.cancel(); timer = nil } }
 }
 
 /// The streamer's cameras: which there are, how each looks, and what can be done to them. Nothing opens before it is added.
 final class Cameras: ObservableObject {
-  enum State: Equatable { case off, starting, on, gone, trouble, denied
-    var word: String { switch self { case .off: "Off"; case .starting: "Starting…"; case .on: "On"; case .gone: "Not connected"; case .trouble: "Not answering, trying again"; case .denied: "Camera access is off" } } }
+  enum State: Equatable { case off, starting, on, gone, trouble, denied, black
+    var word: String { switch self { case .off: "Off"; case .starting: "Starting…"; case .on: "On"; case .gone: "Not connected"; case .trouble: "No picture, trying again"; case .denied: "Camera access is off"; case .black: "Black picture: is its lens covered?" } }
+    /// Has something to show. The others give up their place until they do; a stream should not show an empty box.
+    var showable: Bool { self == .on || self == .starting } }
   @Published private(set) var looks: [CameraLook] = [] // the last is in front
   @Published private(set) var states: [String: State] = [:]
   @Published private(set) var free: [Card] = []
@@ -97,10 +109,23 @@ final class Cameras: ObservableObject {
     if let s = store?.string(forKey: "cameraSplit").flatMap(Layout.Split.init) { split = s }; if let v = store?.object(forKey: "cameraShare") as? Double { share = v }
   }
   /// Every camera this Mac knows: built in, an iPhone, a webcam, a capture card. Only lists them; none is opened.
+  static let finder = AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInWideAngleCamera, .continuityCamera, .external], mediaType: .video, position: .unspecified)
   static func connected() -> [Card] {
-    AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInWideAngleCamera, .continuityCamera, .external], mediaType: .video, position: .unspecified).devices.filter { !$0.isSuspended }.map { d in
+    finder.devices.filter { !$0.isSuspended }.map { d in
       let (v, p) = Card.ids(from: d.modelID); var c = Card(id: d.uniqueID, name: d.localizedName, vendor: v, product: p); c.isPhoneOrBuiltIn = d.isContinuityCamera || d.manufacturer == "Apple Inc." || d.deviceType == .builtInWideAngleCamera; c.isVirtual = d.transportType == 0x76697274; return c } }
-  func begin() { reserve(Set(looks.map(\.id))); refresh(); sync() }
+  func begin() { reserve(Set(looks.map(\.id))); refresh(); sync()
+    let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.watch() }; RunLoop.main.add(t, forMode: .common); timer = t
+    if store != nil { eyes = Cameras.finder.observe(\.devices) { [weak self] _, _ in DispatchQueue.main.async { self?.refresh() } } } } // an iPhone that comes near announces itself
+  private var timer: Timer?, eyes: NSKeyValueObservation?, watches: [String: CameraWatch] = [:], ticks = 0
+  /// Once a second: is what we say about each camera still true?
+  func watch() {
+    ticks += 1; if store != nil, ticks % 5 == 0, !looks.isEmpty { refresh() } // an iPhone can be set to pause without a word
+    for (id, f) in feeds { var w = watches[id] ?? CameraWatch(); let d = f.delivered, again = w.second(pictures: d.count, black: d.black); watches[id] = w
+      let now = states[id] ?? .starting; guard now != .gone, now != .denied else { continue }
+      let s: State = w.verdict == .silent ? .trouble : w.verdict == .black ? .black : d.count > 0 ? .on : now; if s != now, !(now == .starting && s == .trouble && d.count == 0 && !again) { become(id, s) }
+      if again { f.stop(); f.start() } }
+    for id in watches.keys where feeds[id] == nil { watches[id] = nil } }
+  private func become(_ id: String, _ s: State) { states[id] = s; if store != nil { Log.write("camera \((looks.firstIndex { $0.id == id } ?? -1) + 1): \(s.word)") }; changed() }
   /// Something was plugged in or out.
   func refresh() {
     let all = devices(), here = Set(all.map(\.id)); let f = Layout.offered(all, game: game(), used: Set(looks.map(\.id))); if f != free { free = f }
@@ -140,12 +165,14 @@ final class Cameras: ObservableObject {
   func menu(for id: String) -> NSMenu {
     let m = NSMenu(); m.autoenablesItems = false; guard let c = look(id) else { return m }; let r = ratio()
     func near(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 0.005 }
+    if let s = states[id], !c.hidden, !s.showable, s != .off { m.addItem(Choice(s.word, enabled: false) {}); if s == .denied { m.addItem(Choice("Open System Settings…") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera")!) }) }; m.addItem(.separator()) }
     m.addItem(Choice("Show", on: !c.hidden) { [self] in edit(id) { $0.hidden.toggle() } }); m.addItem(Choice("Lock in Place", on: c.locked) { [self] in edit(id) { $0.locked.toggle() } }); m.addItem(.separator())
     m.addItem(sub("Position", Layout.Spot.allCases.map { s in Choice(s.name, on: { let p = Layout.placed(c, s, ratio: r); return near(p.x, c.x) && near(p.y, c.y) }()) { [self] in edit(id) { $0 = Layout.placed($0, s, ratio: r) } } }))
     m.addItem(sub("Size", [("Small", 0.16), ("Medium", 0.24), ("Large", 0.36), ("Half", 0.5), ("Whole Picture", 1.0)].map { n, w in Choice(n, on: near(c.width, w)) { [self] in edit(id) { $0.width = w; if w == 1 { $0.shape = .wide; $0.x = 0.5; $0.y = 0.5 } } } }))
     m.addItem(sub("Shape", CameraLook.Shape.allCases.map { s in Choice(s.name, on: c.shape == s) { [self] in edit(id) { let h = Layout.height($0, r); $0.shape = s; $0.width = h * s.ratio / r } } }))
     m.addItem(sub("Corners", [("Sharp", 0.0), ("Soft", 0.12), ("Round", 0.28)].map { n, v in Choice(n, on: near(c.corner, v), enabled: c.shape != .circle) { [self] in edit(id) { $0.corner = v } } }))
     m.addItem(sub("Frame", CameraLook.Edge.allCases.map { e in Choice(e.name, on: c.edge == e) { [self] in edit(id) { $0.edge = e } } }))
+    m.addItem(sub("Soft Edges", [("Off", 0.0), ("Slight", 0.3), ("Medium", 0.6), ("Strong", 1.0)].map { n, v in Choice(n, on: near(c.soft, v)) { [self] in edit(id) { $0.soft = v } } }))
     m.addItem(sub("Closer", [1.0, 1.25, 1.5, 2, 3].map { z in Choice(z == 1 ? "As the Camera Sees It" : "\(z.formatted()) ×", on: near(c.zoom, z)) { [self] in edit(id) { $0.zoom = z; if z == 1 { $0.panX = 0; $0.panY = 0 } } } }))
     m.addItem(sub("See-Through", [1.0, 0.85, 0.7, 0.5].map { o in Choice(o == 1 ? "Solid" : "\(Int(o * 100)) %", on: near(c.opacity, o)) { [self] in edit(id) { $0.opacity = o } } }))
     m.addItem(Choice("Mirror", on: c.mirror) { [self] in edit(id) { $0.mirror.toggle() } }); m.addItem(Choice("Shadow", on: c.shadow) { [self] in edit(id) { $0.shadow.toggle() } }); m.addItem(.separator())
@@ -171,7 +198,7 @@ final class Cameras: ObservableObject {
 
 /// One camera on the screen: the picture in its shape, a frame, a shadow, and words when there is no picture.
 final class Tile: NSView {
-  let id: String; private let cameras: Cameras, clip = CALayer(), rim = CALayer(), word = CATextLayer(), handles = CAShapeLayer(); private weak var shownFeed: CALayer?
+  let id: String; private let cameras: Cameras, clip = CALayer(), rim = CALayer(), fog = CALayer(), word = CATextLayer(), handles = CAShapeLayer(); private weak var shownFeed: CALayer?
   var look: CameraLook, whole = false, cell = false; var active = false { didSet { if active != oldValue { arrange() } } }
   init(_ c: CameraLook, _ s: Cameras) { id = c.id; look = c; cameras = s; super.init(frame: .zero); wantsLayer = true; layer = CALayer(); layer!.masksToBounds = false
     clip.masksToBounds = true; clip.backgroundColor = NSColor(white: 0.10, alpha: 1).cgColor; clip.cornerCurve = .continuous; rim.cornerCurve = .continuous; word.alignmentMode = .center; word.isWrapped = true; word.foregroundColor = NSColor(white: 1, alpha: 0.75).cgColor
@@ -186,9 +213,17 @@ final class Tile: NSView {
     let feed = cameras.feeds[id]; if shownFeed !== feed?.layer { shownFeed?.removeFromSuperlayer(); shownFeed = feed?.layer; if let l = feed?.layer { clip.insertSublayer(l, at: 0) } }
     if let f = feed { let l = f.layer, s = Layout.cover(b.size, ratio: f.ratio, zoom: look.zoom); l.setAffineTransform(.identity); l.frame = CGRect(x: (b.width - s.width) / 2 * (1 + look.panX), y: (b.height - s.height) / 2 * (1 + look.panY), width: s.width, height: s.height); if look.mirror { l.setAffineTransform(CGAffineTransform(scaleX: -1, y: 1)) }; l.isHidden = cameras.states[id] != .on }
     let s = cameras.states[id] ?? .starting; word.isHidden = s == .on; if s != .on { word.string = "\(look.name)\n\(s.word)"; word.fontSize = max(9, min(15, side * 0.09)); let h = word.fontSize * 3.2; word.frame = CGRect(x: 6, y: (b.height - h) / 2, width: max(0, b.width - 12), height: h) }
-    rim.frame = b; rim.cornerRadius = round; rim.borderWidth = whole || look.edge == .none ? 0 : max(1.5, side * 0.018); rim.borderColor = [.white: NSColor.white, .black: .black, .amber: NSColor(srgbRed: 1, green: 0.72, blue: 0.30, alpha: 1)][look.edge]?.cgColor
-    layer!.shadowOpacity = look.shadow && !whole && !cell && look.width < 0.99 ? 0.45 : 0; layer!.shadowRadius = max(4, side * 0.05); layer!.shadowOffset = CGSize(width: 0, height: side * 0.02); layer!.shadowPath = CGPath(roundedRect: b, cornerWidth: min(round, side / 2), cornerHeight: min(round, side / 2), transform: nil)
+    let soft = whole ? 0 : look.soft, fade = side * 0.26 * soft; if fade > 1 { let m = Tile.fog(round: round + fade * 0.4, fade: fade, circle: look.shape == .circle && !cell); fog.contents = m.0; fog.contentsCenter = m.1; fog.contentsScale = 1; fog.frame = b; clip.mask = fog; clip.cornerRadius = 0 } else { clip.mask = nil }
+    rim.frame = b; rim.cornerRadius = round; rim.borderWidth = whole || fade > 1 || look.edge == .none ? 0 : max(1.5, side * 0.018); rim.borderColor = [.white: NSColor.white, .black: .black, .amber: NSColor(srgbRed: 1, green: 0.72, blue: 0.30, alpha: 1)][look.edge]?.cgColor
+    layer!.shadowOpacity = look.shadow && !whole && !cell && fade <= 1 && look.width < 0.99 ? 0.45 : 0; layer!.shadowRadius = max(4, side * 0.05); layer!.shadowOffset = CGSize(width: 0, height: side * 0.02); layer!.shadowPath = CGPath(roundedRect: b, cornerWidth: min(round, side / 2), cornerHeight: min(round, side / 2), transform: nil)
     handles.isHidden = !active || whole || cell || look.locked; let p = CGMutablePath(); for q in Tile.corners(b) { p.addEllipse(in: CGRect(x: q.1.x - 5, y: q.1.y - 5, width: 10, height: 10)) }; handles.path = p }
+  private static var fogs: [String: (CGImage, CGRect)] = [:]
+  /// A mask that fades towards the edges. Drawn once and stretched, so that it costs nothing while the camera runs.
+  static func fog(round: Double, fade: Double, circle: Bool) -> (CGImage, CGRect) {
+    let r = circle ? 200 : (round + fade).rounded(.up), f = circle ? min(180, 200 * fade / max(1, round)) : fade, key = "\(Int(r)) \(Int(f)) \(circle)"; if let m = fogs[key] { return m }
+    let n = Int(2 * r + 3), c = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!, b = CGRect(x: 0, y: 0, width: n, height: n); c.setBlendMode(.copy)
+    for k in 0...48 { let x = Double(k) / 48, a = x * x * (3 - 2 * x), i = b.insetBy(dx: f * x, dy: f * x); guard i.width > 1 else { break }; c.setFillColor(CGColor(gray: 1, alpha: a)); let q = min(i.width / 2, max(0, circle ? i.width / 2 : max(round - f * x, f * 0.35 * (1 - x) + 2))); c.addPath(CGPath(roundedRect: i, cornerWidth: q, cornerHeight: q, transform: nil)); c.fillPath() }
+    let m = (c.makeImage()!, circle ? CGRect(x: 0, y: 0, width: 1, height: 1) : CGRect(x: 0.5, y: 0.5, width: 0.001, height: 0.001)); if fogs.count > 60 { fogs = [:] }; fogs[key] = m; return m }
   static func corners(_ b: CGRect) -> [(Layout.Handle, CGPoint)] { [(.topLeft, CGPoint(x: b.minX, y: b.minY)), (.topRight, CGPoint(x: b.maxX, y: b.minY)), (.bottomLeft, CGPoint(x: b.minX, y: b.maxY)), (.bottomRight, CGPoint(x: b.maxX, y: b.maxY))] }
 }
 
@@ -208,7 +243,7 @@ final class Stage: NSView {
   private var picture: CGRect { Layout.picture(in: plan.cells.isEmpty ? bounds : plan.game, ratio: ratio()) }
 
   func refresh() {
-    let live = cameras.shown ? cameras.looks.filter { !$0.hidden } : [], here = live.filter { !$0.apart }
+    let live = cameras.shown ? cameras.looks.filter { !$0.hidden } : [], here = live.filter { !$0.apart && (cameras.states[$0.id] ?? .starting).showable }
     for (id, t) in tiles where !here.contains(where: { $0.id == id }) { t.removeFromSuperview(); tiles[id] = nil; if selected == id { selected = nil } }
     for (id, w) in windows where !live.contains(where: { $0.id == id && $0.apart }) { windows[id] = nil; w.leave() }
     plan = Layout.plan(cameras.split, cameras: here.count, share: cameras.share, in: bounds); let fixed = !plan.cells.isEmpty, order = fixed ? cameras.looks.filter { c in here.contains { $0.id == c.id } }.sorted { $0.id < $1.id }.map(\.id) : [] // a side keeps its order whichever camera is in front

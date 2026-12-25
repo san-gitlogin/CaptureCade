@@ -261,3 +261,16 @@ The helper never asks for permission and ends with the app, so no camera can sta
 
 - `the app never starts a camera in its own process`
 - `a real device as a camera over a simulated game`
+
+## D-25 · 2026-12-25 · On means there is a picture
+
+The owner's second iPhone was "On" in the menu and a black box on the screen: it ran, but its pictures were pure black. "Running" is
+what the system claims, so now the pictures themselves decide, looked at once a second: none for three seconds is silent (tried again
+after 3, 6, 12 and then every 30 s), pure black for three seconds is a covered lens. Neither keeps a place on the stream.
+Layout changes were called slow; measured with three real cameras they are on the glass in 19 to 27 ms. What felt slow was the
+aim: the pointer had to come within 16 points of the edge. Now 36.
+Soft edges are a mask drawn once and stretched, not a blur worked out for every picture.
+
+- `mixtures of good, black and silent cameras`
+- `a covered lens is named after three seconds`
+- `soft edges fade evenly to nothing`
