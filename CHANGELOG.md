@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1
+
+- Only for viewers: a layout with cameras beside the game also made the player's own game smaller. It now always fills the window.
+
 ## 0.9.0
 
 - Only for viewers: your own game stays clean, and a second window, "CaptureCade Stream", shows it with your cameras. Let OBS take that one. It may lie behind the game, also in full screen.

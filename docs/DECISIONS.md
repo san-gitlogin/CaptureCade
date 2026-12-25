@@ -287,3 +287,8 @@ Fine control: a slider for softness and a switch for each edge, because fading o
 - `only the chosen side fades`
 - `the hand in the middle slides the picture and leaves the camera where it is`
 - `pulling one side makes it slim or tall and moves nothing else`
+
+**0.9.1:** opening at a remembered size, the stream window laid out the cameras before they were connected to it, and the player's game
+gave up the room instead. The window now makes that connection itself, before anything else.
+
+- `only for viewers: no layout ever takes room from the player's game`

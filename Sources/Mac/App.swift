@@ -97,11 +97,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// Moves the cameras between the player's window and the viewers' own.
   private func streamView(_ on: Bool) {
     if on, viewers == nil {
-      stage.removeFromSuperview(); player.area = CGRect(x: 0, y: 0, width: 1, height: 1); let v = Viewers(stage) { [weak self] in self?.cameras.shown = false; self?.cameras.viewersOnly = false }
-      viewers = v; stage.area = { [weak v] in v?.give($0) }; player.copy = { [weak v] in v?.show($0) }; if sim == nil || args.contains("--stream-shown") { v.order(.below, relativeTo: window.windowNumber) }; Log.write("stream window open")
+      stage.removeFromSuperview(); let v = Viewers(stage) { [weak self] in self?.cameras.shown = false; self?.cameras.viewersOnly = false }; player.area = CGRect(x: 0, y: 0, width: 1, height: 1)
+      viewers = v; player.copy = { [weak v] in v?.show($0) }; if sim == nil || args.contains("--stream-shown") { v.order(.below, relativeTo: window.windowNumber) }; Log.write("stream window open")
     } else if !on, let v = viewers {
       player.copy = nil; viewers = nil; stage.removeFromSuperview(); v.leave(); stage.frame = view.bounds; view.addSubview(stage, positioned: .below, relativeTo: host); stage.area = { [weak self] in self?.player.area = $0 }; Log.write("stream window closed") }
-    stage.refresh() }
+    stage.refresh(); let a = player.area; Log.write(String(format: "the player's game has %.0f%% x %.0f%% of its window", a.width * 100, a.height * 100)) }
   /// Tests only. Numbers, never pictures.
   private func reportCameras() { for (i, c) in cameras.looks.enumerated() {
     let place = stage.place(c.id).map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))x\(Int($0.height))" } ?? "none"

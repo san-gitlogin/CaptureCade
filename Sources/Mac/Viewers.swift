@@ -5,7 +5,7 @@ import AVFoundation
 /// may lie behind it. The game's pictures come straight from the card and are drawn by the system: nothing here can hold up the game.
 final class Viewers: NSWindow, NSWindowDelegate {
   static let name = "CaptureCade Stream"
-  private let game = Shower(), stage: Stage, closed: () -> Void; private var area = CGRect(x: 0, y: 0, width: 1, height: 1), leaving = false
+  private let game = Shower(), stage: Stage, closed: () -> Void; private(set) var area = CGRect(x: 0, y: 0, width: 1, height: 1); private var leaving = false
   private final class Ground: NSView { var moved: (NSPoint) -> Void = { _ in }, laid: () -> Void = {}
     override var isFlipped: Bool { true }
     override func layout() { super.layout(); laid() }
@@ -16,6 +16,8 @@ final class Viewers: NSWindow, NSWindowDelegate {
     stage = s; self.closed = closed; super.init(contentRect: NSRect(x: 0, y: 0, width: 960, height: 540), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
     title = Viewers.name; titleVisibility = .hidden; titlebarAppearsTransparent = true; isReleasedWhenClosed = false; backgroundColor = .black; contentAspectRatio = NSSize(width: 16, height: 9); minSize = NSSize(width: 480, height: 270); appearance = NSAppearance(named: .darkAqua); collectionBehavior = .fullScreenPrimary; delegate = self
     let g = Ground(frame: NSRect(x: 0, y: 0, width: 960, height: 540)); g.wantsLayer = true; g.layer!.backgroundColor = .black; game.layer.videoGravity = .resizeAspect; g.layer!.addSublayer(game.layer); contentView = g
+    // First of all: from here on the cameras take their room from this window, never from the player's. Even the next line can lay them out.
+    stage.area = { [weak self] in self?.give($0) }
     stage.frame = g.bounds; stage.autoresizingMask = [.width, .height]; g.addSubview(stage); g.moved = { [weak self] in self?.stage.hover($0); self?.lights(true) }; g.laid = { [weak self] in self?.settle() }; center(); setFrameAutosaveName("stream"); settle(); lights(false)
   }
   /// Any thread: one captured picture.
