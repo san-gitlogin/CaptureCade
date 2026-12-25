@@ -75,7 +75,7 @@ order and checks after each that everything on this page still holds.
 | 5.2 | Switched off again | the cameras are back over the game, no copying goes on | life |
 | 5.3 | The stream window lies behind the game, also in full screen | still 58 to 60 pictures a second for the streaming app | hand 2026-12-25 |
 | 5.4 | The app is hidden, or someone tries to minimise the stream window | cannot freeze the stream | life |
-| 5.5 | The stream window is made small | never under 720 lines; the panel says what viewers get | life |
+| 5.5 | The stream window is made small | never under 720 lines, also after a move to a display without Retina; the panel says what viewers get | life: `moved to a display without Retina, the stream keeps 720 lines` |
 | 5.6 | The stream window is closed by hand | cameras go off, they never jump onto the game | life |
 | 5.7 | Last camera removed while streaming | clean game on the stream; the switch stays in the menu | life |
 | 5.8 | Colours | the same as the player's | pixels: `the stream window` |

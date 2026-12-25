@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.7
+
+- First public release. The stream window keeps at least 720 lines when it is moved to a display without Retina.
+
 ## 0.9.6
 
 - Tests only: switching to "Only for viewers" in full screen, `F` from any window, the cost of the stream window, a card whose console is off as a camera.

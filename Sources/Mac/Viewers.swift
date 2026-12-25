@@ -11,10 +11,10 @@ class Pane: NSWindow { static var away = false
 final class Viewers: Pane, NSWindowDelegate {
   static let name = "CaptureCade Stream"
   private let game = Shower(), stage: Stage, closed: () -> Void, sized: (Int, Int) -> Void; private(set) var area = CGRect(x: 0, y: 0, width: 1, height: 1); private var leaving = false
-  private final class Ground: NSView { var moved: (NSPoint) -> Void = { _ in }, laid: () -> Void = {}
+  private final class Ground: NSView { var moved: (NSPoint) -> Void = { _ in }, laid: () -> Void = {}, sharp: () -> Void = {}
     override var isFlipped: Bool { true }
     override func layout() { super.layout(); laid() }
-    override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); laid() }
+    override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); sharp(); laid() }
     override func updateTrackingAreas() { trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)); super.updateTrackingAreas() }
     override func mouseMoved(with e: NSEvent) { moved(e.locationInWindow) }
     override func mouseDown(with e: NSEvent) { window?.performDrag(with: e) } }
@@ -29,10 +29,12 @@ final class Viewers: Pane, NSWindowDelegate {
     // First of all: from here on the cameras take their room from this window, never from the player's. Even the next line can lay them out.
     stage.area = { [weak self] in self?.give($0) }
     stage.frame = g.bounds; stage.autoresizingMask = [.width, .height]; g.addSubview(stage); g.moved = { [weak self] in self?.stage.hover($0); self?.lights(true) }; g.laid = { [weak self] in self?.settle() }; center(); if remember { setFrameAutosaveName("stream") }
-    let least = Viewers.least(scale: backingScaleFactor); contentMinSize = least; if g.bounds.width < least.width { let f = frame; setFrame(NSRect(x: f.minX, y: f.maxY - least.height, width: least.width, height: least.height), display: false) } // an older version let it be smaller
+    enough(backingScaleFactor); g.sharp = { [weak self] in guard let self else { return }; let k = self.backingScaleFactor; DispatchQueue.main.async { [weak self] in self?.enough(k) } }
     if Pane.away { level = NSWindow.Level(Int(CGWindowLevelForKey(.desktopWindow)) - 1); setFrameOrigin(NSPoint(x: -9000, y: -9000)) } else if !NSScreen.screens.isEmpty, !NSScreen.screens.contains(where: { $0.visibleFrame.insetBy(dx: 40, dy: 40).intersects(frame) }) { center() } // the display it was on is gone
     settle(); lights(false)
   }
+  /// Never under 720 lines: also after a move to a display with fewer pixels to the point, or when an older version left it smaller.
+  func enough(_ scale: Double) { let least = Viewers.least(scale: scale), b = contentView?.bounds.size ?? .zero; contentMinSize = least; if b.width < least.width - 0.5 { let f = frame; setFrame(NSRect(x: f.minX, y: f.maxY - least.height, width: least.width, height: least.height), display: false) } }
   /// Any thread: one captured picture.
   func show(_ b: CVPixelBuffer) { game.show(b) }
   private func give(_ a: CGRect) { area = a; settle() }
