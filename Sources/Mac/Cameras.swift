@@ -47,7 +47,7 @@ final class LiveFeed: Feed {
   var health: String { let l = shower.layer; return "\(count) pictures, brightness \(bright), layer \(l.status == .failed ? "FAILED \(l.error?.localizedDescription ?? "")" : l.status == .rendering ? "rendering" : "unknown")\(l.isHidden ? " HIDDEN" : "")\(l.superlayer == nil ? " NOWHERE" : "") \(Int(l.frame.width))x\(Int(l.frame.height))" }
   private(set) var bright = -1, black = false
   func picture(_ s: IOSurface) {
-    if count % 30 == 0 { s.lock(options: .readOnly, seed: nil); let p = s.baseAddressOfPlane(at: 0).assumingMemoryBound(to: UInt8.self), r = s.bytesPerRowOfPlane(at: 0); var t = 0, n = 0, top = 0; for y in stride(from: 8, to: s.heightOfPlane(at: 0), by: 40) { for x in stride(from: 8, to: s.widthOfPlane(at: 0), by: 40) { let v = Int(p[y * r + x]); t += v; top = max(top, v); n += 1 } }; bright = t / max(1, n); black = top <= 20; s.unlock(options: .readOnly, seed: nil) }
+    if count % 30 == 0 { s.lock(options: .readOnly, seed: nil); let p = s.baseAddressOfPlane(at: 0).assumingMemoryBound(to: UInt8.self), r = s.bytesPerRowOfPlane(at: 0); var t = 0, n = 0, lit = 0; for y in stride(from: 8, to: s.heightOfPlane(at: 0), by: 40) { for x in stride(from: 8, to: s.widthOfPlane(at: 0), by: 40) { let v = Int(p[y * r + x]); t += v; if v > 22 { lit += 1 }; n += 1 } }; bright = t / max(1, n); black = lit * 40 < n /* a paused iPhone may still write a word or two */; s.unlock(options: .readOnly, seed: nil) }
     var u: Unmanaged<CVPixelBuffer>?; CVPixelBufferCreateWithIOSurface(nil, unsafeBitCast(s, to: IOSurfaceRef.self), nil, &u); guard let b = u?.takeRetainedValue() else { return }
     CVBufferSetAttachment(b, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate); CVBufferSetAttachment(b, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate); CVBufferSetAttachment(b, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
     count += 1; if count % 300 == 0 { falls = 0 }; shower.show(b); let z = (s.width, s.height); if z != size, z.1 > 0 { size = z; DispatchQueue.main.async { self.ratio = Double(z.0) / Double(z.1); self.tell(.on) } } } // an iPhone turned upright changes shape
@@ -91,6 +91,9 @@ final class Cameras: ObservableObject {
   /// Over the game, or in fixed places beside it.
   @Published private(set) var split = Layout.Split.over
   private(set) var share = Layout.usualShare
+  /// The cameras are in the stream's window and the player's game stays clean.
+  @Published var viewersOnly = false { didSet { if viewersOnly != oldValue { store?.set(viewersOnly, forKey: "viewersOnly"); moveOut(viewersOnly) } } }
+  var moveOut: (Bool) -> Void = { _ in }
   func snap(_ s: Layout.Split) { split = s; shown = true; keepSplit(); changed() }
   func divide(_ v: Double, done: Bool) { share = v; if done { keepSplit() }; changed() }
   private func keepSplit() { store?.set(split.rawValue, forKey: "cameraSplit"); store?.set(share, forKey: "cameraShare") }
@@ -102,11 +105,13 @@ final class Cameras: ObservableObject {
   /// Devices given to a camera must not be opened as the game.
   var reserve: (Set<String>) -> Void = { _ in }
   var changed: () -> Void = {}
+  /// Opens the panel with sliders for one camera.
+  var adjust: (String) -> Void = { _ in }
 
   init(store: UserDefaults?, devices: @escaping () -> [Card], make: ((String, @escaping (State) -> Void) -> Feed)? = nil) {
     self.store = store; self.devices = devices; self.make = make ?? { LiveFeed(id: $0, tell: $1) }
     if let d = store?.data(forKey: "cameras"), let l = try? JSONDecoder().decode([CameraLook].self, from: d) { looks = Array(l.prefix(Layout.most)) }
-    if let s = store?.string(forKey: "cameraSplit").flatMap(Layout.Split.init) { split = s }; if let v = store?.object(forKey: "cameraShare") as? Double { share = v }
+    if let s = store?.string(forKey: "cameraSplit").flatMap(Layout.Split.init) { split = s }; viewersOnly = store?.bool(forKey: "viewersOnly") ?? false; if let v = store?.object(forKey: "cameraShare") as? Double { share = v }
   }
   /// Every camera this Mac knows: built in, an iPhone, a webcam, a capture card. Only lists them; none is opened.
   static let finder = AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInWideAngleCamera, .continuityCamera, .external], mediaType: .video, position: .unspecified)
@@ -153,6 +158,8 @@ final class Cameras: ObservableObject {
   /// `done` is false while the mouse is still dragging: nothing is saved then.
   func set(_ c: CameraLook, done: Bool = true) { guard let i = looks.firstIndex(where: { $0.id == c.id }) else { return }; let old = looks[i]; if old != c { looks[i] = c; if old.hidden != c.hidden { if !c.hidden, !shown { shown = true }; sync() } else { changed() } }; if done { keep() } }
   func edit(_ id: String, _ f: (inout CameraLook) -> Void) { guard var c = look(id) else { return }; f(&c); set(Layout.kept(c, ratio: ratio())) }
+  /// Slimmer or wider at the same height.
+  func reshape(_ id: String, to r: Double) { edit(id) { let h = Layout.height($0, ratio()); $0.shape = .free; $0.aspect = min(max(r, 0.25), 4); $0.width = h * $0.aspect / ratio() } }
   func front(_ id: String) { guard let i = looks.firstIndex(where: { $0.id == id }), i != looks.count - 1 else { return }; looks.append(looks.remove(at: i)); keep(); changed() }
   func arrange(_ s: Layout.Style) { looks = Layout.arranged(looks, s, ratio: ratio()); keep(); changed() }
 
@@ -167,18 +174,19 @@ final class Cameras: ObservableObject {
     func near(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 0.005 }
     if let s = states[id], !c.hidden, !s.showable, s != .off { m.addItem(Choice(s.word, enabled: false) {}); if s == .denied { m.addItem(Choice("Open System Settings…") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera")!) }) }; m.addItem(.separator()) }
     m.addItem(Choice("Show", on: !c.hidden) { [self] in edit(id) { $0.hidden.toggle() } }); m.addItem(Choice("Lock in Place", on: c.locked) { [self] in edit(id) { $0.locked.toggle() } }); m.addItem(.separator())
-    m.addItem(sub("Position", Layout.Spot.allCases.map { s in Choice(s.name, on: { let p = Layout.placed(c, s, ratio: r); return near(p.x, c.x) && near(p.y, c.y) }()) { [self] in edit(id) { $0 = Layout.placed($0, s, ratio: r) } } }))
+    m.addItem(Choice("Adjust…") { [self] in adjust(id) }); m.addItem(sub("Position", Layout.Spot.allCases.map { s in Choice(s.name, on: { let p = Layout.placed(c, s, ratio: r); return near(p.x, c.x) && near(p.y, c.y) }()) { [self] in edit(id) { $0 = Layout.placed($0, s, ratio: r) } } }))
     m.addItem(sub("Size", [("Small", 0.16), ("Medium", 0.24), ("Large", 0.36), ("Half", 0.5), ("Whole Picture", 1.0)].map { n, w in Choice(n, on: near(c.width, w)) { [self] in edit(id) { $0.width = w; if w == 1 { $0.shape = .wide; $0.x = 0.5; $0.y = 0.5 } } } }))
-    m.addItem(sub("Shape", CameraLook.Shape.allCases.map { s in Choice(s.name, on: c.shape == s) { [self] in edit(id) { let h = Layout.height($0, r); $0.shape = s; $0.width = h * s.ratio / r } } }))
+    m.addItem(sub("Shape", CameraLook.Shape.allCases.filter { $0 != .free || c.shape == .free }.map { s in Choice(s.name, on: c.shape == s) { [self] in edit(id) { let h = Layout.height($0, r); $0.shape = s; $0.width = h * s.ratio / r } } }))
     m.addItem(sub("Corners", [("Sharp", 0.0), ("Soft", 0.12), ("Round", 0.28)].map { n, v in Choice(n, on: near(c.corner, v), enabled: c.shape != .circle) { [self] in edit(id) { $0.corner = v } } }))
     m.addItem(sub("Frame", CameraLook.Edge.allCases.map { e in Choice(e.name, on: c.edge == e) { [self] in edit(id) { $0.edge = e } } }))
     m.addItem(sub("Soft Edges", [("Off", 0.0), ("Slight", 0.3), ("Medium", 0.6), ("Strong", 1.0)].map { n, v in Choice(n, on: near(c.soft, v)) { [self] in edit(id) { $0.soft = v } } }))
+    m.addItem(sub("Fade Only", [("All Sides", 15), ("Left", 1), ("Right", 4), ("Top", 2), ("Bottom", 8), ("Left and Right", 5), ("Top and Bottom", 10)].map { n, v in Choice(n, on: c.sides == v, enabled: c.soft > 0 && c.shape != .circle) { [self] in edit(id) { $0.sides = v } } }))
     m.addItem(sub("Closer", [1.0, 1.25, 1.5, 2, 3].map { z in Choice(z == 1 ? "As the Camera Sees It" : "\(z.formatted()) ×", on: near(c.zoom, z)) { [self] in edit(id) { $0.zoom = z; if z == 1 { $0.panX = 0; $0.panY = 0 } } } }))
     m.addItem(sub("See-Through", [1.0, 0.85, 0.7, 0.5].map { o in Choice(o == 1 ? "Solid" : "\(Int(o * 100)) %", on: near(c.opacity, o)) { [self] in edit(id) { $0.opacity = o } } }))
     m.addItem(Choice("Mirror", on: c.mirror) { [self] in edit(id) { $0.mirror.toggle() } }); m.addItem(Choice("Shadow", on: c.shadow) { [self] in edit(id) { $0.shadow.toggle() } }); m.addItem(.separator())
     m.addItem(Choice("Bring to Front", enabled: looks.last?.id != id && !c.apart) { [self] in front(id) }); m.addItem(Choice("In Its Own Window", on: c.apart) { [self] in edit(id) { $0.apart.toggle(); $0.hidden = false } })
     m.addItem(Choice("Blur or Replace Background…") { Helper.shared.effects() }); m.addItem(.separator())
-    m.addItem(Choice("Reset Look") { [self] in edit(id) { let n = CameraLook(id: $0.id, name: $0.name); $0 = Layout.placed(n, .bottomRight, ratio: r) } }); m.addItem(Choice("Remove") { [self] in remove(id) }); return m }
+    m.addItem(Choice("Reset Look") { [self] in edit(id) { $0 = Layout.fresh($0) } }); m.addItem(Choice("Remove") { [self] in remove(id) }); return m }
   func layouts() -> NSMenuItem { sub("Layout", Layout.Split.allCases.map { s in let i = Choice(s.name, on: split == s, enabled: s != .sides || looks.filter { !$0.hidden && !$0.apart }.count > 1) { [self] in snap(s) }; i.image = Cameras.sketch(s); return i }) }
   /// A little drawing of a layout: the game filled, the cameras outlined.
   static func sketch(_ s: Layout.Split) -> NSImage {
@@ -192,17 +200,17 @@ final class Cameras: ObservableObject {
   func menu() -> NSMenu {
     let m = NSMenu(); m.autoenablesItems = false; refresh(); let a = NSMenuItem(title: "Add Camera", action: nil, keyEquivalent: ""); a.submenu = addMenu(); m.addItem(a)
     if !looks.isEmpty { m.addItem(.separator()); for c in looks.reversed() { let i = NSMenuItem(title: c.name, action: nil, keyEquivalent: ""); i.submenu = menu(for: c.id); i.state = c.hidden ? .off : .on; m.addItem(i) }; m.addItem(.separator())
-      m.addItem(layouts()); m.addItem(sub("Arrange Over the Game", Layout.Style.allCases.map { s in Choice(s.name) { [self] in arrange(s) } })); m.addItem(Choice("Show Cameras", on: shown, key: "c") { [self] in shown.toggle() }) }
+      m.addItem(layouts()); m.addItem(sub("Arrange Over the Game", Layout.Style.allCases.map { s in Choice(s.name) { [self] in arrange(s) } })); m.addItem(Choice("Only for Viewers", on: viewersOnly) { [self] in viewersOnly.toggle() }); m.addItem(Choice("Show Cameras", on: shown, key: "c") { [self] in shown.toggle() }) }
     return m }
 }
 
 /// One camera on the screen: the picture in its shape, a frame, a shadow, and words when there is no picture.
 final class Tile: NSView {
-  let id: String; private let cameras: Cameras, clip = CALayer(), rim = CALayer(), fog = CALayer(), word = CATextLayer(), handles = CAShapeLayer(); private weak var shownFeed: CALayer?
+  let id: String; private let cameras: Cameras, clip = CALayer(), rim = CALayer(), fog = CALayer(), word = CATextLayer(), handles = CAShapeLayer(), hand = CALayer(); private weak var shownFeed: CALayer?
   var look: CameraLook, whole = false, cell = false; var active = false { didSet { if active != oldValue { arrange() } } }
   init(_ c: CameraLook, _ s: Cameras) { id = c.id; look = c; cameras = s; super.init(frame: .zero); wantsLayer = true; layer = CALayer(); layer!.masksToBounds = false
     clip.masksToBounds = true; clip.backgroundColor = NSColor(white: 0.10, alpha: 1).cgColor; clip.cornerCurve = .continuous; rim.cornerCurve = .continuous; word.alignmentMode = .center; word.isWrapped = true; word.foregroundColor = NSColor(white: 1, alpha: 0.75).cgColor
-    handles.fillColor = NSColor.white.cgColor; handles.strokeColor = NSColor.black.withAlphaComponent(0.55).cgColor; handles.lineWidth = 1; [clip, rim, handles].forEach(layer!.addSublayer); clip.addSublayer(word) }
+    handles.fillColor = NSColor.white.cgColor; handles.strokeColor = NSColor.black.withAlphaComponent(0.55).cgColor; handles.lineWidth = 1; hand.contents = Tile.palm; [clip, rim, handles, hand].forEach(layer!.addSublayer); clip.addSublayer(word) }
   required init?(coder: NSCoder) { fatalError() }
   override var isFlipped: Bool { true }
   override func layout() { super.layout(); arrange() }
@@ -213,16 +221,23 @@ final class Tile: NSView {
     let feed = cameras.feeds[id]; if shownFeed !== feed?.layer { shownFeed?.removeFromSuperlayer(); shownFeed = feed?.layer; if let l = feed?.layer { clip.insertSublayer(l, at: 0) } }
     if let f = feed { let l = f.layer, s = Layout.cover(b.size, ratio: f.ratio, zoom: look.zoom); l.setAffineTransform(.identity); l.frame = CGRect(x: (b.width - s.width) / 2 * (1 + look.panX), y: (b.height - s.height) / 2 * (1 + look.panY), width: s.width, height: s.height); if look.mirror { l.setAffineTransform(CGAffineTransform(scaleX: -1, y: 1)) }; l.isHidden = cameras.states[id] != .on }
     let s = cameras.states[id] ?? .starting; word.isHidden = s == .on; if s != .on { word.string = "\(look.name)\n\(s.word)"; word.fontSize = max(9, min(15, side * 0.09)); let h = word.fontSize * 3.2; word.frame = CGRect(x: 6, y: (b.height - h) / 2, width: max(0, b.width - 12), height: h) }
-    let soft = whole ? 0 : look.soft, fade = side * 0.26 * soft; if fade > 1 { let m = Tile.fog(round: round + fade * 0.4, fade: fade, circle: look.shape == .circle && !cell); fog.contents = m.0; fog.contentsCenter = m.1; fog.contentsScale = 1; fog.frame = b; clip.mask = fog; clip.cornerRadius = 0 } else { clip.mask = nil }
+    let soft = whole ? 0 : look.soft, fade = side * 0.26 * soft; if fade > 1 { let all = look.shape == .circle && !cell, m = Tile.fog(round: round + fade * 0.4, fade: fade, circle: all, sides: all ? 15 : look.sides); fog.contents = m.0; fog.contentsCenter = m.1; fog.contentsScale = 1; fog.frame = b; clip.mask = fog; clip.cornerRadius = look.sides == 15 || all ? 0 : round } else { clip.mask = nil }
     rim.frame = b; rim.cornerRadius = round; rim.borderWidth = whole || fade > 1 || look.edge == .none ? 0 : max(1.5, side * 0.018); rim.borderColor = [.white: NSColor.white, .black: .black, .amber: NSColor(srgbRed: 1, green: 0.72, blue: 0.30, alpha: 1)][look.edge]?.cgColor
     layer!.shadowOpacity = look.shadow && !whole && !cell && fade <= 1 && look.width < 0.99 ? 0.45 : 0; layer!.shadowRadius = max(4, side * 0.05); layer!.shadowOffset = CGSize(width: 0, height: side * 0.02); layer!.shadowPath = CGPath(roundedRect: b, cornerWidth: min(round, side / 2), cornerHeight: min(round, side / 2), transform: nil)
-    handles.isHidden = !active || whole || cell || look.locked; let p = CGMutablePath(); for q in Tile.corners(b) { p.addEllipse(in: CGRect(x: q.1.x - 5, y: q.1.y - 5, width: 10, height: 10)) }; handles.path = p }
+    handles.isHidden = !active || whole || cell || look.locked; let p = CGMutablePath(); for q in Tile.corners(b) { p.addEllipse(in: CGRect(x: q.1.x - 5, y: q.1.y - 5, width: 10, height: 10)) }; if look.shape != .circle { for q in Tile.edges(b) { let up = q.0 == .left || q.0 == .right, l = min(28, side * 0.3); p.addRoundedRect(in: up ? CGRect(x: q.1.x - 3, y: q.1.y - l / 2, width: 6, height: l) : CGRect(x: q.1.x - l / 2, y: q.1.y - 3, width: l, height: 6), cornerWidth: 3, cornerHeight: 3) } }; handles.path = p
+    hand.isHidden = !active || whole || look.locked || side < 60 || !slides; hand.frame = Tile.handle(b) }
+  /// Is there more of the camera's picture than its place shows?
+  var slides: Bool { guard let f = cameras.feeds[id] else { return false }; let s = Layout.cover(bounds.size, ratio: f.ratio, zoom: look.zoom); return s.width - bounds.width > 2 || s.height - bounds.height > 2 }
+  static func handle(_ b: CGRect) -> CGRect { CGRect(x: b.midX - 18, y: b.midY - 18, width: 36, height: 36) }
+  static func edges(_ b: CGRect) -> [(Layout.Handle, CGPoint)] { [(.left, CGPoint(x: b.minX, y: b.midY)), (.right, CGPoint(x: b.maxX, y: b.midY)), (.top, CGPoint(x: b.midX, y: b.minY)), (.bottom, CGPoint(x: b.midX, y: b.maxY))] }
+  private static let palm: CGImage? = { let i = NSImage(size: NSSize(width: 36, height: 36), flipped: false) { r in NSColor.black.withAlphaComponent(0.6).set(); NSBezierPath(ovalIn: r.insetBy(dx: 1, dy: 1)).fill(); if let s = NSImage(systemSymbolName: "hand.draw", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 16, weight: .medium).applying(.init(paletteColors: [.white]))) { s.draw(in: NSRect(x: 18 - s.size.width / 2, y: 18 - s.size.height / 2, width: s.size.width, height: s.size.height)) }; return true }
+    var r = NSRect(x: 0, y: 0, width: 72, height: 72); return i.cgImage(forProposedRect: &r, context: nil, hints: nil) }()
   private static var fogs: [String: (CGImage, CGRect)] = [:]
   /// A mask that fades towards the edges. Drawn once and stretched, so that it costs nothing while the camera runs.
-  static func fog(round: Double, fade: Double, circle: Bool) -> (CGImage, CGRect) {
-    let r = circle ? 200 : (round + fade).rounded(.up), f = circle ? min(180, 200 * fade / max(1, round)) : fade, key = "\(Int(r)) \(Int(f)) \(circle)"; if let m = fogs[key] { return m }
+  static func fog(round: Double, fade: Double, circle: Bool, sides: Int = 15) -> (CGImage, CGRect) {
+    let r = circle ? 200 : (round + fade).rounded(.up), f = circle ? min(180, 200 * fade / max(1, round)) : fade, key = "\(Int(r)) \(Int(f)) \(circle) \(sides)"; if let m = fogs[key] { return m }
     let n = Int(2 * r + 3), c = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!, b = CGRect(x: 0, y: 0, width: n, height: n); c.setBlendMode(.copy)
-    for k in 0...48 { let x = Double(k) / 48, a = x * x * (3 - 2 * x), i = b.insetBy(dx: f * x, dy: f * x); guard i.width > 1 else { break }; c.setFillColor(CGColor(gray: 1, alpha: a)); let q = min(i.width / 2, max(0, circle ? i.width / 2 : max(round - f * x, f * 0.35 * (1 - x) + 2))); c.addPath(CGPath(roundedRect: i, cornerWidth: q, cornerHeight: q, transform: nil)); c.fillPath() }
+    for k in 0...48 { let x = Double(k) / 48, a = x * x * (3 - 2 * x), i = { () -> CGRect in let on = { (bit: Int) in sides & bit != 0 ? f * x : -2 * r }, l = on(1), t = on(2), e = on(4), o = on(8); return CGRect(x: l, y: o, width: b.width - l - e, height: b.height - t - o) }(); guard i.width > 1 else { break }; c.setFillColor(CGColor(gray: 1, alpha: a)); let q = min(i.width / 2, max(0, circle ? i.width / 2 : max(round - f * x, f * 0.35 * (1 - x) + 2))); c.addPath(CGPath(roundedRect: i, cornerWidth: q, cornerHeight: q, transform: nil)); c.fillPath() }
     let m = (c.makeImage()!, circle ? CGRect(x: 0, y: 0, width: 1, height: 1) : CGRect(x: 0.5, y: 0.5, width: 0.001, height: 0.001)); if fogs.count > 60 { fogs = [:] }; fogs[key] = m; return m }
   static func corners(_ b: CGRect) -> [(Layout.Handle, CGPoint)] { [(.topLeft, CGPoint(x: b.minX, y: b.minY)), (.topRight, CGPoint(x: b.maxX, y: b.minY)), (.bottomLeft, CGPoint(x: b.minX, y: b.maxY)), (.bottomRight, CGPoint(x: b.maxX, y: b.maxY))] }
 }
@@ -254,6 +269,8 @@ final class Stage: NSView {
   private func tile(at p: NSPoint) -> (Tile, Pull)? {
     for c in cameras.looks.reversed() { guard let t = tiles[c.id] else { continue }
       if !c.locked, plan.cells.isEmpty, let k = Tile.corners(t.frame).first(where: { hypot($0.1.x - p.x, $0.1.y - p.y) < 13 }) { return (t, .size(k.0)) }
+      if !c.locked, !t.cell, c.shape != .circle, let k = Tile.edges(t.frame).first(where: { let up = $0.0 == .left || $0.0 == .right; return abs(up ? $0.1.x - p.x : $0.1.y - p.y) < 7 && abs(up ? $0.1.y - p.y : $0.1.x - p.x) < (up ? t.frame.height : t.frame.width) / 2 - 12 }) { return (t, .size(k.0)) }
+      if !c.locked, t.active, t.slides, Tile.handle(t.frame).contains(p) { return (t, .pan) }
       if t.frame.contains(p), t.cell || c.shape != .circle || hypot(p.x - t.frame.midX, p.y - t.frame.midY) <= t.frame.width / 2 { return (t, .move) } }
     return nil }
   /// A locked camera lets a plain click through to the game, but its menu still opens.
@@ -263,27 +280,31 @@ final class Stage: NSView {
   private func select(_ id: String?) { selected = id; for (k, t) in tiles { t.active = k == id }; quiet?.cancel(); guard id != nil else { return } // the marks leave by themselves: a stream shows this window
     let w = DispatchWorkItem { [weak self] in guard let self, self.pull == nil else { return }; self.select(nil) }; quiet = w; DispatchQueue.main.asyncAfter(deadline: .now() + 2.2, execute: w) }
   /// The mouse moved somewhere over the game.
-  func hover(_ inWindow: NSPoint) { guard pull == nil, !tiles.isEmpty else { return }; if bar(at: convert(inWindow, from: nil)) { (cameras.split.level ? NSCursor.resizeUpDown : .resizeLeftRight).set(); return }; let h = tile(at: convert(inWindow, from: nil)); if let (t, k) = h, !t.look.locked { select(t.id); switch k { case .size(let c): (c == .topLeft || c == .bottomRight ? Stage.nwse : Stage.nesw).set(); default: NSCursor.openHand.set() } } else if selected != nil { select(nil); NSCursor.arrow.set() } }
+  func hover(_ inWindow: NSPoint) { guard pull == nil, !tiles.isEmpty else { return }; if bar(at: convert(inWindow, from: nil)) { (cameras.split.level ? NSCursor.resizeUpDown : .resizeLeftRight).set(); return }; let h = tile(at: convert(inWindow, from: nil)); if let (t, k) = h, !t.look.locked { select(t.id); switch k { case .size(let c): (c == .left || c == .right ? NSCursor.resizeLeftRight : c == .top || c == .bottom ? .resizeUpDown : c == .topLeft || c == .bottomRight ? Stage.nwse : Stage.nesw).set(); default: NSCursor.openHand.set() } } else if selected != nil { select(nil); NSCursor.arrow.set() } }
   private static let nwse = arrow("arrow.up.left.and.arrow.down.right"), nesw = arrow("arrow.up.right.and.arrow.down.left")
   private static func arrow(_ n: String) -> NSCursor { NSImage(systemSymbolName: n, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 13, weight: .bold).applying(.init(paletteColors: [.white]))).map { i in let s = NSImage(size: NSSize(width: 20, height: 20), flipped: false) { r in let g = NSShadow(); g.shadowColor = .black; g.shadowBlurRadius = 2; g.set(); i.draw(in: r.insetBy(dx: 3, dy: 3)); return true }; return NSCursor(image: s, hotSpot: NSPoint(x: 10, y: 10)) } ?? .crosshair }
 
   override func mouseDown(with e: NSEvent) { if e.modifierFlags.contains(.control) { rightMouseDown(with: e); return }
-    let p = convert(e.locationInWindow, from: nil); if bar(at: p) { pull = (.bar, CameraLook(id: "", name: ""), p); return }; guard let (t, k) = tile(at: p), let c = cameras.look(t.id) else { return }; window?.makeFirstResponder(self); select(t.id); var how = k; if case .move = k, e.modifierFlags.contains(.option) { how = .pan }; pull = (how, c, p); if case .move = how { NSCursor.closedHand.set() } }
+    let p = convert(e.locationInWindow, from: nil); if bar(at: p) { pull = (.bar, CameraLook(id: "", name: ""), p); return }; guard let (t, k) = tile(at: p), let c = cameras.look(t.id) else { return }; if opened(e, t.id) { return }; window?.makeFirstResponder(self); select(t.id); var how = k; if case .move = k, e.modifierFlags.contains(.option) { how = .pan }; pull = (how, c, p); if case .move = how { NSCursor.closedHand.set() } }
   override func mouseDragged(with e: NSEvent) {
     guard let (how, c, from) = pull else { return }; let p = convert(e.locationInWindow, from: nil), pic = picture
     switch how {
     case .bar: cameras.divide(Layout.share(cameras.split, at: p, in: bounds), done: false)
     case .move where !plan.cells.isEmpty && c.locked: return
     case .move where !plan.cells.isEmpty: // pulled out of its place: it follows the mouse over the game again
-      guard hypot(p.x - from.x, p.y - from.y) > 14 else { return }; cameras.snap(.over); let pic = picture; var n = c; n.x = (p.x - pic.minX) / pic.width; n.y = (p.y - pic.minY) / pic.height; n = Layout.kept(n, ratio: ratio()); cameras.set(n, done: false); pull = (.move, n, p)
+      // Inside its place the mouse slides the picture; taken well outside, the camera comes loose.
+      if let f = tiles[c.id]?.frame, f.insetBy(dx: -36, dy: -36).contains(p) { slide(c, from, p); return }; cameras.snap(.over); let pic = picture; var n = c; n.x = (p.x - pic.minX) / pic.width; n.y = (p.y - pic.minY) / pic.height; n = Layout.kept(n, ratio: ratio()); cameras.set(n, done: false); pull = (.move, n, p)
     case .move: wish = Layout.edge(p, in: bounds); mark(wish); let (n, g) = Layout.moved(c, by: CGSize(width: p.x - from.x, height: p.y - from.y), in: pic, others: cameras.looks, reach: e.modifierFlags.contains(.command) ? 0 : 9); cameras.set(n, done: false); draw(g, pic)
     case .size(let k): cameras.set(Layout.resized(c, k, to: p, in: pic), done: false)
-    case .pan: guard let f = tiles[c.id]?.frame.size else { return }; var n = c; let s = Layout.cover(f, ratio: cameras.feeds[c.id]?.ratio ?? 16.0 / 9, zoom: c.zoom); if s.width - f.width > 1 { n.panX -= 2 * (p.x - from.x) / (s.width - f.width) }; if s.height - f.height > 1 { n.panY -= 2 * (p.y - from.y) / (s.height - f.height) }; cameras.set(Layout.kept(n, ratio: ratio()), done: false) } }
+    case .pan: slide(c, from, p) } }
+  private func slide(_ c: CameraLook, _ from: NSPoint, _ p: NSPoint) { guard let f = tiles[c.id]?.frame.size else { return }; var n = c; let s = Layout.cover(f, ratio: cameras.feeds[c.id]?.ratio ?? 16.0 / 9, zoom: c.zoom); if s.width - f.width > 1 { n.panX -= 2 * (p.x - from.x) / (s.width - f.width) }; if s.height - f.height > 1 { n.panY -= 2 * (p.y - from.y) / (s.height - f.height) }; cameras.set(Layout.kept(n, ratio: ratio()), done: false) }
   override func mouseUp(with e: NSEvent) { guard let (how, held, _) = pull else { return }; let id = held.id; pull = nil; mark(nil); if case .bar = how { cameras.divide(cameras.share, done: true); return }; if let w = wish { wish = nil; cameras.set(held); draw([], picture); cameras.snap(w); return }; draw([], picture); if let c = cameras.look(id) { cameras.set(c) }; select(id); NSCursor.openHand.set() }
   override func rightMouseDown(with e: NSEvent) { guard let (t, _) = tile(at: convert(e.locationInWindow, from: nil)) else { return }; NSMenu.popUpContextMenu(cameras.menu(for: t.id), with: e, for: self) }
   private func grow(_ e: NSEvent, _ f: Double) { guard let (t, _) = tile(at: convert(e.locationInWindow, from: nil)), let c = cameras.look(t.id), !c.locked else { return }; select(c.id)
     if e.modifierFlags.contains(.option) { cameras.edit(c.id) { $0.zoom *= f } } else if !plan.cells.isEmpty { return } else { cameras.set(Layout.scaled(c, by: f, ratio: ratio())) } }
   override func scrollWheel(with e: NSEvent) { let d = e.scrollingDeltaY * (e.hasPreciseScrollingDeltas ? 0.004 : 0.04); if abs(d) > 0.0005, e.momentumPhase == [] { grow(e, 1 + min(0.2, max(-0.2, d))) } }
+  /// A double click opens the sliders.
+  private func opened(_ e: NSEvent, _ id: String) -> Bool { guard e.clickCount == 2 else { return false }; pull = nil; cameras.adjust(id); return true }
   override func magnify(with e: NSEvent) { grow(e, 1 + e.magnification) }
   override func keyDown(with e: NSEvent) {
     guard let id = selected, let c = cameras.look(id), !c.locked else { super.keyDown(with: e); return }; let s = e.modifierFlags.contains(.shift) ? 10.0 : 1.0

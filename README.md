@@ -31,7 +31,8 @@ A USB 3 port is needed for 1080p at 60. [More about cards](docs/CARDS.md).
 
 Move the mouse over the game and click the camera button, then **Add Camera**: the built-in one, an iPhone, a webcam, or a second
 capture card. Drag it where you like, pull a corner to resize, right-click for everything else. **C** hides and shows them all.
-To stream, let your streaming app take the CaptureCade window: game and cameras come together. To keep a camera separate there, choose **In Its Own Window**.
+**Streaming:** switch on **Only for Viewers** in the camera menu. Your own game stays clean, and your streaming app takes the window
+"CaptureCade Stream", where game and cameras come together. It may lie behind the game, but do not minimise it.
 
 ## If something is wrong
 

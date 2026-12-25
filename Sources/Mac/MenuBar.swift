@@ -153,11 +153,14 @@ struct Panel: View {
       if cameras.looks.isEmpty { Text("Put yourself in the picture. Click + to add a camera.").font(.system(size: 12)).foregroundStyle(.secondary).lineSpacing(2).fixedSize(horizontal: false, vertical: true).padding(.bottom, 11) }
       if !cameras.looks.isEmpty { rule; HStack(spacing: 6) { ForEach(Layout.Split.allCases, id: \.self) { s in let on = cameras.split == s, off = s == .sides && cameras.looks.filter { !$0.hidden && !$0.apart }.count < 2
         Button { cameras.snap(s) } label: { Image(nsImage: Cameras.sketch(s)).foregroundStyle(on ? Color.accentColor : .primary).frame(maxWidth: .infinity).frame(height: 34).background(on ? AnyShapeStyle(Color.accentColor.opacity(0.18)) : AnyShapeStyle(.primary.opacity(0.05)), in: RoundedRectangle(cornerRadius: 9, style: .continuous)).contentShape(Rectangle()) }.buttonStyle(.plain).disabled(off).opacity(off ? 0.3 : 1).help(s.name).accessibilityLabel(s.name) } }.padding(.vertical, 10) }
+      if !cameras.looks.isEmpty { rule; VStack(alignment: .leading, spacing: 4) { HStack { Text("Only for viewers").font(.system(size: 13)); Spacer(minLength: 12); Toggle("Only for viewers", isOn: $cameras.viewersOnly).toggleStyle(.switch).controlSize(.mini).labelsHidden() }
+        Text(cameras.viewersOnly ? "Your game is clean. In OBS, capture the window “\(Viewers.name)”. It may lie behind the game." : "Keeps your own game clean and shows the cameras in a second window for your stream.").font(.system(size: 11)).foregroundStyle(.secondary).lineSpacing(2).fixedSize(horizontal: false, vertical: true) }.padding(.vertical, 9) }
       ForEach(cameras.looks.reversed()) { c in rule; HStack(spacing: 6) {
         VStack(alignment: .leading, spacing: 2) { Text(c.name).font(.system(size: 13)).lineLimit(1).truncationMode(.middle); let s = c.hidden || !cameras.shown ? Cameras.State.off : cameras.states[c.id] ?? .starting; Text(s == .on && c.apart ? "In its own window" : s.word).font(.system(size: 11)).foregroundStyle([.gone, .trouble, .denied, .black].contains(s) ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary)).lineLimit(1) }
         Spacer(minLength: 8)
         Small(c.hidden ? "eye.slash" : "eye", c.hidden ? "Show" : "Hide", dim: c.hidden) { cameras.edit(c.id) { $0.hidden.toggle() } }
         Small(c.locked ? "lock.fill" : "lock.open", c.locked ? "Unlock" : "Lock in place", dim: !c.locked) { cameras.edit(c.id) { $0.locked.toggle() } }
+        Small("slider.horizontal.3", "Adjust \(c.name)") { cameras.adjust(c.id) }
         Small("ellipsis", "Options for \(c.name)") { pop(cameras.menu(for: c.id)) } }.frame(height: 46) }
     }.padding(.horizontal, Room.inner).padding(.vertical, 5).group()
   }

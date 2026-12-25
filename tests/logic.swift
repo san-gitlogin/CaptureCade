@@ -101,19 +101,21 @@ func layout() {
   print("Cameras over the game")
   let ratio = 16.0 / 9, pics = [CGRect(x: 0, y: 0, width: 1120, height: 630), CGRect(x: 0, y: 66, width: 1512, height: 850.5), CGRect(x: 0, y: 0, width: 640, height: 360), CGRect(x: 100, y: 0, width: 3840, height: 2160)]
   func inside(_ c: CameraLook, _ p: CGRect) -> Bool { p.insetBy(dx: -0.01, dy: -0.01).contains(Layout.frame(c, in: p)) }
-  func shaped(_ c: CameraLook, _ p: CGRect) -> Bool { let f = Layout.frame(c, in: p); return abs(f.width / f.height - c.shape.ratio) < 0.001 }
+  func shaped(_ c: CameraLook, _ p: CGRect) -> Bool { let f = Layout.frame(c, in: p); return abs(f.width / f.height - c.ratio) < 0.001 }
   var d = Rand(s: 21), bad = 0, steps = 0
   for p in pics { var all = (0..<3).map { CameraLook(id: "\($0)", name: "C\($0)") }
     for _ in 0..<5000 { let k = Int(d.next() * 3) % 3, o = all; steps += 1
       switch Int(d.next() * 7) { case 0, 1: all[k] = Layout.moved(all[k], by: CGSize(width: (d.next() - 0.5) * 900, height: (d.next() - 0.5) * 900), in: p, others: o).0
-      case 2: all[k] = Layout.resized(all[k], Layout.Handle.allCases[Int(d.next() * 4) % 4], to: CGPoint(x: d.next() * 5000 - 500, y: d.next() * 3000 - 400), in: p)
-      case 3: all[k] = Layout.scaled(all[k], by: 0.3 + d.next() * 3); case 4: all[k] = Layout.placed(all[k], Layout.Spot.allCases[Int(d.next() * 9) % 9]); case 5: all[k].shape = CameraLook.Shape.allCases[Int(d.next() * 4) % 4]; all[k] = Layout.kept(all[k])
+      case 2: all[k] = Layout.resized(all[k], Layout.Handle.allCases[Int(d.next() * 8) % 8], to: CGPoint(x: d.next() * 5000 - 500, y: d.next() * 3000 - 400), in: p)
+      case 3: all[k] = Layout.scaled(all[k], by: 0.3 + d.next() * 3); case 4: all[k] = Layout.placed(all[k], Layout.Spot.allCases[Int(d.next() * 9) % 9]); case 5: all[k].shape = CameraLook.Shape.allCases[Int(d.next() * 6) % 6]; all[k] = Layout.kept(all[k])
       default: all = Layout.arranged(all, Layout.Style.allCases[Int(d.next() * 4) % 4]) }
       if all.contains(where: { !inside($0, p) || !shaped($0, p) || $0.width < Layout.least - 1e-9 }) || Set(all.map(\.id)).count != 3 { bad += 1 } } }
   check(bad == 0, "\(steps) random moves, pulls, shapes and arrangements: never outside, never out of shape, none lost")
   let p = pics[0]; var c = Layout.placed(CameraLook(id: "a", name: "A"), .middle), worst = 0.0
-  for k in Layout.Handle.allCases { let f = Layout.frame(c, in: p), n = Layout.resized(c, k, to: CGPoint(x: k == .topLeft || k == .bottomLeft ? f.minX - 60 : f.maxX + 60, y: f.midY), in: p), g = Layout.frame(n, in: p); worst = max(worst, abs((k == .topLeft || k == .bottomLeft ? g.maxX - f.maxX : g.minX - f.minX)), abs((k == .topLeft || k == .topRight ? g.maxY - f.maxY : g.minY - f.minY))) }
+  for k in Layout.Handle.allCases where k.corner { let f = Layout.frame(c, in: p), n = Layout.resized(c, k, to: CGPoint(x: k == .topLeft || k == .bottomLeft ? f.minX - 60 : f.maxX + 60, y: f.midY), in: p), g = Layout.frame(n, in: p); worst = max(worst, abs((k == .topLeft || k == .bottomLeft ? g.maxX - f.maxX : g.minX - f.minX)), abs((k == .topLeft || k == .topRight ? g.maxY - f.maxY : g.minY - f.minY))) }
   check(worst < 0.01, "pulling a corner leaves the opposite one where it is")
+  do { let c0 = Layout.placed(CameraLook(id: "s", name: "S"), .middle), f = Layout.frame(c0, in: p), n = Layout.resized(c0, .right, to: CGPoint(x: f.minX + 90, y: 0), in: p), g = Layout.frame(n, in: p), m = Layout.resized(n, .bottom, to: CGPoint(x: 0, y: g.maxY + 80), in: p), h = Layout.frame(m, in: p)
+    check(n.shape == .free && abs(g.minX - f.minX) < 0.01 && abs(g.width - 90) < 0.01 && abs(g.height - f.height) < 0.01 && abs(h.height - g.height - 80) < 0.01 && abs(h.width - 90) < 0.01, "pulling one side makes it slim or tall and moves nothing else") }
   c = Layout.placed(c, .topLeft); let (s, g) = Layout.moved(c, by: CGSize(width: 5, height: -4), in: p); check(abs(s.x - c.x) < 1e-9 && abs(s.y - c.y) < 1e-9 && g.count == 2, "near the margin it settles there and shows both lines")
   let free = Layout.moved(c, by: CGSize(width: 5, height: 4), in: p, reach: 0).0; check(abs((free.x - c.x) * p.width - 5) < 1e-6, "with the key held it goes exactly where it is put")
   var b = CameraLook(id: "b", name: "B"); b = Layout.placed(b, .middle); let lined = Layout.moved(b, by: CGSize(width: 0, height: (c.y - b.y) * p.height + 6), in: p, others: [c]).0; check(abs(lined.y - c.y) < 1e-9, "two cameras line up")

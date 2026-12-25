@@ -94,7 +94,10 @@ final class Player: NSObject {
   }
 
   /// Call from one serial queue. `now` is host time in seconds; `run` changes when the source starts again.
-  func submit(_ b: CVPixelBuffer, at now: Double, run r: Int) { autoreleasepool { accept(b, now, r) } }
+  func submit(_ b: CVPixelBuffer, at now: Double, run r: Int) { autoreleasepool { accept(b, now, r); if let c = lock.withLock({ _copy }) { c(b) } } }
+  /// A second place that wants every captured picture, after the game has had it.
+  var copy: ((CVPixelBuffer) -> Void)? { get { lock.withLock { _copy } } set { lock.withLock { _copy = newValue } } }
+  private var _copy: ((CVPixelBuffer) -> Void)?
   private func accept(_ b: CVPixelBuffer, _ now: Double, _ r: Int) {
     let w = CVPixelBufferGetWidth(b), h = CVPixelBufferGetHeight(b)
     guard w >= 64, h >= 64, Engine.readable(b) else { note { $0.frames += 1; $0.dropped += 1 }; return } // not a picture we can show: ignore it, keep the last one

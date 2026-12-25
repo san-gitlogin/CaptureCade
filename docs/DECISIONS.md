@@ -274,3 +274,16 @@ Soft edges are a mask drawn once and stretched, not a blur worked out for every 
 - `mixtures of good, black and silent cameras`
 - `a covered lens is named after three seconds`
 - `soft edges fade evenly to nothing`
+
+## D-26 · 2026-12-25 · What the player sees and what the viewers see
+
+"It is hard to play with my video on, it hides the HUD." Streamers never see their own overlay: OBS puts it on the viewers' picture only.
+Here a second window does that. It gets every picture straight from the card, drawn by the system, and the cameras move over there;
+the player's window goes back to nothing but the game. **Measured:** covered by the game and with the game in full screen, a live
+capture still gets 58 pictures a second. A single screenshot of the covered window looks frozen; that is the screenshot, not the window.
+Fine control: a slider for softness and a switch for each edge, because fading only the side next to the game is what makes it seamless.
+
+- `only for viewers: the player's game is clean and as smooth`
+- `only the chosen side fades`
+- `the hand in the middle slides the picture and leaves the camera where it is`
+- `pulling one side makes it slim or tall and moves nothing else`

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0
+
+- Only for viewers: your own game stays clean, and a second window, "CaptureCade Stream", shows it with your cameras. Let OBS take that one. It may lie behind the game, also in full screen.
+- Adjust: a panel with sliders for each camera. Where you are in the picture, closer, slim to wide, size, softness and at which edges, corners, see-through. Double-click a camera, or use its menu.
+- Pull a side of a camera to make it slim or flat. The hand in its middle slides the picture, so that you are in view. In a fixed place a plain drag does that.
+- A paused iPhone is recognised although it writes a few words on its black picture.
+
 ## 0.8.1
 
 - Soft edges: a camera can fade into the game, slightly, medium or strongly. No measurable cost.

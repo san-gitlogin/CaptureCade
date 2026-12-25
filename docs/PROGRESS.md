@@ -1,6 +1,6 @@
 # Where things stand
 
-Version 0.8.1, 2026-12-25. Local git only; nothing is published.
+Version 0.9.0, 2026-12-25. Local git only; nothing is published.
 
 **Works, measured:** everything in `tests/run.py`. The owner's V-Z632 opens by itself and delivers 30 of 30 frames.
 
@@ -17,7 +17,9 @@ Version 0.8.1, 2026-12-25. Local git only; nothing is published.
 - [ ] With 0.7.0 not run again: chaos, iPad, the whole speed set. Three cameras at 120 cost about four pictures a second in one run: measure again.
 - [x] The owner's own MacBook camera, 2026-12-25: 60 shown, 0 % uneven while it runs.
 - [x] The MacBook camera and two iPhones at once over the real game: 30 pictures a second each, helper at 5 % of a core, no gap in the game when they start.
-- [ ] With 0.8.0 and 0.8.1 not run: scenarios, chaos, iPad, speed, card tiers (the owner was using the Mac).
+- [x] Only for viewers, with the real game and demo cameras: a live window capture (ScreenCaptureKit, as streaming apps use) gets 58 pictures a second from the stream window, covered by the game or with the game in full screen; the game keeps 60.
+- [ ] OBS itself on that window.
+- [ ] With 0.8.0 to 0.9.0 not run: scenarios, chaos, iPad, speed, card tiers (the owner was using the Mac).
 - [ ] Two displays, and OBS taking the window: not tried yet.
 - [x] The menu bar icon live, clicked with a real mouse over a running GTA 6, 2026-12-25. Panel open or closed: the same processor use.
 - [ ] Liquid Glass never seen: this Mac runs macOS 15.
