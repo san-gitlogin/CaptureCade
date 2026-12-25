@@ -1,8 +1,19 @@
 # Changelog
 
+## 1.0.0
+
+First public release.
+
+- 30 fps games such as GTA 6 shown at 60, or up to 120 on a 120 Hz screen.
+- Finds the capture card, its best mode and its sound by itself, and comes back alone after a pulled cable or a sleeping console.
+- Up to four cameras over the game or beside it. "Only for Viewers" keeps your own game clear.
+- A menu bar icon with live fps and quick controls.
+
+Tested with a PlayStation 5 on a MacBook Pro M3 Pro. Other consoles, chips and cards should work; tell us how it went.
+
 ## 0.9.7
 
-- First public release. The stream window keeps at least 720 lines when it is moved to a display without Retina.
+- The stream window keeps at least 720 lines when it is moved to a display without Retina.
 
 ## 0.9.6
 

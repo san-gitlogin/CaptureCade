@@ -1,6 +1,6 @@
 # Where things stand
 
-Version 0.9.7, 2026-12-25. Published at github.com/san-gitlogin/CaptureCade.
+Version 1.0.0, 2026-12-25. Published at github.com/san-gitlogin/CaptureCade.
 
 **Works, measured:** everything in `tests/run.py`. The owner's V-Z632 opens by itself and delivers 30 of 30 frames.
 

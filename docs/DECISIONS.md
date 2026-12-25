@@ -337,5 +337,8 @@ card itself, and not a slow growth. The limit is now 20.
 **Lowest delay on a slow chip.** Its evenness swings by luck from run to run in every version (0.5.0: 1, 3, 94, 29; now: 4, 2, 27, 2). That
 mode promises delay, "stutters included". The case now checks the delay, which is what it promises, and the 60 pictures.
 
+**Thirteen times slower.** No Mac is. Its evenness follows whatever else runs on this Mac (0.3 to 54 %), so that case checks the 60 pictures,
+that none is dropped and that the app does less. The case like an M1 keeps a limit on evenness: 10 %, after 0 to 9.5 in all its runs.
+
 - `slow graphics chip, Lowest delay`
 - `GTA 6 case: 30 fps game, 1080p60 card`

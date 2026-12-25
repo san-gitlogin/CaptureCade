@@ -120,4 +120,7 @@ tools/install.sh
 
 ## Licence
 
-[PolyForm Noncommercial](LICENSE.md). Free for personal use. Not affiliated with Apple, Sony, Rockstar Games or any card maker.
+Free for personal use, and for individual streamers, also when they earn money with their streams.
+Companies, esports teams and tournament organizers need to [ask first](LICENSE.md#commercial-use).
+
+[PolyForm Noncommercial, with a permission for streamers](LICENSE.md). Not affiliated with Apple, Sony, Rockstar Games or any card maker.

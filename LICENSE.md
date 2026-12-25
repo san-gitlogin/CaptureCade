@@ -119,10 +119,9 @@ these terms.
 
 The license above covers **noncommercial use only**.
 
-If you want to use this in or around a business — selling boards with it, putting
-it in a product, using it as part of paid work or a paid service, or anything
-with an anticipated commercial application — you need a separate commercial
-license from the author.
+Individual streamers have an additional permission, below. For any other use in or
+around a business — a company, an esports team, a tournament or event, a product,
+paid work or a paid service — you need a separate commercial license from the author.
 
 Commercial terms are negotiable and are typically either a flat fee or a
 revenue share, depending on what you are building.
@@ -130,3 +129,19 @@ revenue share, depending on what you are building.
 **Contact:** `san.phplogin@gmail.com`
 
 Asking is not a formality and the answer is usually yes. Please just ask first.
+
+---
+
+# Additional permission for individual streamers
+
+This section is not part of the PolyForm Noncommercial License. The licensor grants it in addition.
+
+An individual person may also use the software, unchanged or changed for their own use, to play, record and stream games on
+their own channels, and may earn money with those streams and videos, for example from ads, subscriptions, donations or sponsors.
+
+This does not cover companies, partnerships and other organizations, among them esports teams, tournament and event organizers,
+agencies and studios, nor anyone who uses the software on their behalf. It does not allow anyone to sell the software or to offer
+it as part of a product or service. For any of these, ask first at the
+contact address above.
+
+All other terms of the license stay as they are, including those about notices, patents and no liability.
