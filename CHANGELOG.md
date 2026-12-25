@@ -12,7 +12,7 @@
 
 ## 0.9.4
 
-- Ready to be given to others: a disk image, first-start steps, a new README with photographs of the real app and a made-up game.
+- Ready to be given to others: a disk image, first-start steps, a new README.
 - Test options without a simulated card are refused, so that a test can never open over someone's game as a second real app.
 
 ## 0.9.3

@@ -12,7 +12,13 @@
 
 <p align="center"><a href="https://github.com/san-gitlogin/CaptureCade/releases/latest"><b>Download for Mac</b></a> · 1 MB · macOS 14 or later · Apple silicon · free for personal use</p>
 
-<p align="center"><img src="docs/assets/screens/01-playing.png" width="820" alt="A game playing in CaptureCade, with the controls showing at the bottom"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/chip-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/chip-light.png">
+    <img src="docs/assets/chip-light.png" width="820" alt="30 frames a second come in from the capture card. Unified memory: the GPU reads each frame where it arrives. The GPU finds the motion and draws the frame in between, about 13 % busy. The CPU uses about 20 % of one core. 60 frames a second come out.">
+  </picture>
+</p>
 
 | | |
 |---|---|
@@ -22,7 +28,7 @@
 | **Native** | Swift and Metal, on Apple's frameworks only. No Electron, no driver, no account |
 | **Mac and iPad** | One engine for both. The Mac app is ready; the [iPad version](#ipad) can be built, and has not been tried on a real iPad |
 
-<sub>Measured on a MacBook Pro M3 Pro ([details](#how-fast-it-is-measured)). The pictures show the real app with a made-up game.</sub>
+<sub>Measured on a MacBook Pro M3 Pro ([details](#how-fast-it-is-measured)). The chip is a schematic, not the layout of a real one.</sub>
 
 ---
 
@@ -90,15 +96,8 @@ Only open a copy that you downloaded from this page. More in [SECURITY.md](SECUR
 
 ## Streaming: they see you, you see the game
 
-Your own face over the game hides the map and the speedometer. So switch on **Only for Viewers**: your game stays whole, and a
+Your own face over the game hides the map and the score. So switch on **Only for Viewers**: your game stays whole, and a
 second window, *CaptureCade Stream*, shows it with your cameras.
-
-<table>
-<tr>
-<td align="center" width="50%"><img src="docs/assets/screens/02-you-see.png" alt="The player's window: only the game"><br><b>What you see</b></td>
-<td align="center" width="50%"><img src="docs/assets/screens/03-viewers-see.png" alt="The stream window: the game with the streamer's camera"><br><b>What your viewers see</b></td>
-</tr>
-</table>
 
 1. Move the mouse over the game, click the camera button, then **Add Camera**: the Mac's own, an iPhone, a webcam. Up to four, one of them an iPhone.
 2. In the same menu, choose **Only for Viewers**.
@@ -106,15 +105,8 @@ second window, *CaptureCade Stream*, shows it with your cameras.
 
 The stream window may lie behind your game, also in full screen. The larger it is, the sharper your stream; the menu bar panel shows the size.
 
-Cameras can lie over the game or have a place beside it, so that nothing is covered. Drag them, pull a corner or a side,
-double-click for sliders.
-
-<table>
-<tr>
-<td align="center" width="50%"><img src="docs/assets/screens/04-beside.png" alt="Two cameras beside the game"><br><b>Beside the game</b><br><sub>Six fixed layouts; <code>L</code> goes to the next</sub></td>
-<td align="center" width="50%"><img src="docs/assets/screens/05-soft.png" alt="One round camera and one with soft edges"><br><b>Or over it</b><br><sub>Any shape, with a frame or soft edges</sub></td>
-</tr>
-</table>
+Cameras can lie over the game or have a place beside it, so that nothing is covered. There are six
+fixed layouts, and `L` goes to the next. Drag a camera, pull a corner or a side, or double-click it for sliders: shape, frame, soft edges.
 
 ---
 
