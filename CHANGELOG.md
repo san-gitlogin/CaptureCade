@@ -4,6 +4,8 @@
 
 - An icon in the menu bar: the HDMI port with a status light, and the pictures shown each second. Each state has its own shape as well as its colour.
 - Its panel says what is going on in plain words, shows the last minute, offers the one thing that helps when something is wrong, and has the controls. A right-click gives the short menu.
+- Slower chips: much more even with smooth motion, and Lowest delay no longer falls to 40 pictures a second there.
+- When the game itself slows down, the panel says so instead of blaming the Mac.
 - Liquid Glass on macOS 26, the classic material before it, a solid plate with Reduce Transparency.
 
 ## 0.5.1

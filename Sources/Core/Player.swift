@@ -189,7 +189,9 @@ final class Player: NSObject {
     d.addPresentedHandler { [weak self] x in guard x.presentedTime > 0 else { return }
       self?.note { $0.shown.append(x.presentedTime); if made { $0.made += 1 } else { $0.delay.append((x.presentedTime - step.arrival) * 1e3) } } }
     // Waiting for a free buffer is the screen's pace, not a slow chip: the clock for the governor starts after it.
-    let began = CACurrentMediaTime(), deadline = max(deadline, began + 0.012)
+    let began = CACurrentMediaTime()
+    // Gliding, a picture has to be ready within the refresh it was started in, or the spacing suffers. Without it, any time before the next one will do.
+    let deadline = set.steady ? began + 0.007 : max(deadline, began + max(0.012, 0.9 / max(60, Player.rate(set, level))))
     cb.addCompletedHandler { [weak self] c in guard let self else { return }; let g = c.gpuEndTime - c.gpuStartTime, missed = c.gpuEndTime > deadline
       self.lock.withLock { self.drawTime += (min(0.012, c.gpuEndTime - began) - self.drawTime) * 0.05; self.report.gpu += g; if missed { self.report.late += 1 }; self.governor.finished(at: c.gpuEndTime, gpu: g, missed: missed) } }
     // A made picture takes 3 to 5 ms of graphics work, a real one 1. Shown the moment each is ready, every refresh of a 120 Hz

@@ -13,8 +13,9 @@ Version 0.6.0, 2026-12-25. Local git only; nothing is published.
 - [ ] A real M1. Slower chips are only imitated here, by repeating the graphics work.
 - [x] GTA 6 on the real PS5, 2026-12-25: filled to 60, 1340 of 1343 pictures on the screen for exactly two refreshes.
 - [x] Long run: 25 minutes of GTA 6 while streaming, 2026-12-25: sound without a gap, memory 187 to 193 MB, no heat warning.
-- [ ] The menu bar icon live: drawn and checked in every state, not yet clicked on a real screen. Liquid Glass never seen: this Mac runs macOS 15.
-- [ ] Stories and speed tests with 0.5.0 to 0.6.0: they need the screen, and the owner was playing. Their delay limits are still those of 0.4.4.
+- [x] The menu bar icon live, clicked with a real mouse over a running GTA 6, 2026-12-25. Panel open or closed: the same processor use.
+- [ ] Liquid Glass never seen: this Mac runs macOS 15.
+- [x] All tiers with 0.6.0, except: the processor limit of the GTA 6 case (16.5 % against 12). The build before measures the same at that moment, Spotlight was busy. To be repeated on a quiet Mac.
 - [x] Every control pressed with a real mouse on the real app with a running PS5; 120 pictures a second in full screen, 11 ms.
 - [ ] M1, MacBook Neo, a 60 Hz screen, a real iPad (needs Xcode).
 - [ ] Hours of play; full screen with 0.3.

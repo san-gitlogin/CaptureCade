@@ -204,7 +204,18 @@ A remedy is offered only if it is known to help: reconnecting does not cure froz
 `NSGlassEffectView` is asked for by name: this SDK (15.5) does not know it. **Not checked:** its real look on macOS 26.
 
 - `states: light, words and remedy fit`
+- `a game that slows down by itself is named, not blamed on the Mac`
 - `every warning says what to do`
 - `one bad second is ignored, four are not, and five good ones clear it`
 - `when the system has NSGlassEffectView: the panel sits in it, with its corners`
 - `with its menu bar icon and panel open the game stays as smooth`
+
+## D-21 · 2026-12-25 · What counts as late
+
+On an imitated slow chip (13 times the motion work) gliding left 10 to 39 % of the pictures uneven and nobody noticed, while Lowest
+delay gave everything up and fell to 40 a second. Now a gliding picture must be ready within 7 ms, a quick one before the next is due,
+and lateness alone only trims extras: made pictures go when the chip is really full. After: 0.7 % uneven at 60, and 60 with Lowest delay.
+The delay limits in `budgets.json` rose with D-19, which trades about 15 ms for evenness; an evenness limit came with them.
+
+- `slow graphics chip, Lowest delay`
+- `a slow graphics chip`

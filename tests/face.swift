@@ -14,11 +14,12 @@ class StandInGlass: NSView { @objc dynamic var cornerRadius: CGFloat = 0; @objc 
 @main struct Face { static func main() throws {
   setvbuf(stdout, nil, _IOLBF, 0); let app = NSApplication.shared; app.setActivationPolicy(.prohibited); UserDefaults.standard.set(true, forKey: "menuBarRate")
   let out = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? "build/face"); try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+  Log.on = false
   let player = Player(engine: try Engine(shaders: String(contentsOfFile: "Sources/Core/Shaders.metal", encoding: .utf8))), source = NoCard(), model = Model(player: player, source: source, store: nil)
   let card = Card(id: "1", name: "V-Z632", vendor: 0x345f, product: 0x2130), mode = Mode(width: 1920, height: 1080, rate: 60, code: "yuvs"), smooth = (0..<60).map { Vitals(shown: [60, 60, 59, 60, 61][$0 % 5], new: 30, delay: 56, sound: 61) }
   let rough = (0..<60).map { $0 < 50 ? Vitals(shown: 60, new: 30, delay: 56, sound: 61) : Vitals(shown: 34 + $0 % 9, new: 30, uneven: 0.4, delay: 64, sound: 61) }
   let states: [(String, () -> Void)] = [
-    ("good", { model.pose(.playing, card: card, mode: mode, seconds: smooth) }), ("airpods", { model.pose(.playing, card: card, mode: mode, seconds: smooth.map { var v = $0; v.sound = 172; return v }) }), ("rough", { model.pose(.playing, card: card, mode: mode, seconds: rough) }),
+    ("good", { model.pose(.playing, card: card, mode: mode, seconds: smooth) }), ("airpods", { model.pose(.playing, card: card, mode: mode, seconds: smooth.map { var v = $0; v.sound = 172; return v }) }), ("gameslow", { model.pose(.playing, card: card, mode: mode, seconds: smooth + (0..<9).map { Vitals(shown: 53 + $0 % 3, new: 26 + $0 % 2, uneven: 0.12, delay: 50, sound: 61) }) }), ("rough", { model.pose(.playing, card: card, mode: mode, seconds: rough) }),
     ("heat", { model.pose(.playing, hint: .heat, card: card, mode: mode, seconds: smooth) }), ("nosound", { model.pose(.playing, hint: .noSound, card: card, mode: mode, seconds: smooth) }), ("black", { model.pose(.playing, hint: .black, card: card, mode: mode, seconds: smooth) }),
     ("still", { model.pose(.playing, card: card, mode: mode, seconds: smooth + [Vitals(), Vitals()]) }), ("waiting", { model.pose(.waiting) }), ("gone", { model.pose(.gone) }), ("starting", { model.pose(.starting, card: card, mode: mode) }), ("busy", { model.pose(.busy, card: card, mode: mode) }), ("blocked", { model.pose(.blocked) }),
     ("ask", { model.pose(.ask(Card(id: "2", name: "Mystery HDMI Device With A Long Name"))) }), ("nopicture", { model.pose(.noPicture, card: card, mode: mode) })]

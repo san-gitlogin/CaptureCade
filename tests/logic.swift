@@ -108,6 +108,9 @@ func health() {
   check(h(.playing, nil, Vitals(shown: 60, new: 30, delay: 56, sound: 172)).note.contains("120 ms") && h(.playing).note.isEmpty, "wireless headphones are a note, not a warning")
   var s = Steadiness(); func feed(_ bad: Bool, _ n: Int) { for _ in 0..<n { s.add(Vitals(shown: bad ? 40 : 60, new: 30, uneven: bad ? 0.4 : 0.02)) } }
   feed(false, 8); feed(true, 1); let one = s.rough; feed(false, 5); feed(true, 4); let four = s.rough; feed(false, 2); let soon = s.rough; feed(false, 3); check(!one && four && soon && !s.rough, "one bad second is ignored, four are not, and five good ones clear it")
+  // Seen on the real GTA 6, 25 December: the game fell to 26 and 27, and the light blamed the Mac.
+  s.reset(); for k in 0..<8 { s.add(Vitals(shown: 53, new: 26 + k % 2, uneven: 0.12 + Double(k % 2) * 0.06)) }
+  let slow = Health.of(.playing, hint: nil, card: "x", now: Vitals(shown: 53, new: 26, uneven: 0.18, delay: 50, sound: 60), rough: s.rough, gameSlow: s.gameSlow); check(!s.rough && s.gameSlow && slow.light == .good && slow.note.contains("console") && slow.action == nil, "a game that slows down by itself is named, not blamed on the Mac")
   s.reset(); for _ in 0..<20 { s.add(Vitals(shown: 0, new: 0, uneven: 0)) }; check(!s.rough, "a menu that stands still is not trouble")
 }
 /// Any card's clock against any console's, with rough delivery: no combination may stutter for good, creep in delay or stall.

@@ -85,7 +85,7 @@ struct Panel: View {
       head
       if playing { figures }
       if !pulse.health.text.isEmpty { advice }
-      if !pulse.health.note.isEmpty { Label(pulse.health.note, systemImage: "headphones").font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+      if !pulse.health.note.isEmpty { Label(pulse.health.note, systemImage: pulse.health.noteIcon).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
       deedsRow
       if playing { settings }
       Divider().opacity(0.6)
@@ -167,13 +167,14 @@ private struct Trend: View { var past: [Int], colour: Color
 /// The icon in the menu bar and the panel under it.
 final class MenuBar: NSObject, NSWindowDelegate {
   private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength), lamp = Lamp(frame: Glyph.lamp), model: Model, deeds: Deeds, screenRate: () -> Int
-  private var bag = Set<AnyCancellable>(); private(set) var panel: NSPanel?; private var closedAt = 0.0
+  private var bag = Set<AnyCancellable>(); private(set) var panel: NSPanel?; private var closedAt = 0.0, growing: AnyCancellable?
   final class Sheet: NSPanel { override var canBecomeKey: Bool { true }; override func cancelOperation(_ s: Any?) { close() } }
 
   init(model: Model, deeds: Deeds, screenRate: @escaping () -> Int) {
     self.model = model; self.deeds = deeds; self.screenRate = screenRate; super.init(); item.autosaveName = "status"
     guard let b = item.button else { return }
-    b.image = Glyph.image; b.imagePosition = .imageLeading; b.target = self; b.action = #selector(press); b.sendAction(on: [.leftMouseDown, .rightMouseDown]); b.addSubview(lamp)
+    b.image = Glyph.image; b.imagePosition = .imageLeading; b.target = self; b.action = #selector(press); b.sendAction(on: [.leftMouseUp, .rightMouseUp]) // on release: a menu opened on the way down swallows the release, and the next click with it
+    b.addSubview(lamp)
     b.postsFrameChangedNotifications = true; NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: b, queue: .main) { [weak self] _ in self?.place() }
     model.pulse.objectWillChange.merge(with: NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).map { _ in }.eraseToAnyPublisher()).receive(on: RunLoop.main).sink { [weak self] _ in self?.refresh() }.store(in: &bag)
     refresh()
@@ -190,14 +191,14 @@ final class MenuBar: NSObject, NSWindowDelegate {
   static func title(_ s: String) -> NSAttributedString { NSAttributedString(string: s, attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium), .baselineOffset: 0.5]) }
 
   @objc private func press() {
-    if panel != nil { close(); return }; if CACurrentMediaTime() - closedAt < 0.25 { return } // the click that closed it
-    if NSApp.currentEvent?.type == .rightMouseDown || NSApp.currentEvent?.modifierFlags.contains(.control) == true { quickMenu() } else { open() }
+    if panel != nil { close(); return }; if CACurrentMediaTime() - closedAt < 0.5 { return } // the click that closed it
+    if NSApp.currentEvent?.type == .rightMouseUp || NSApp.currentEvent?.modifierFlags.contains(.control) == true { quickMenu() } else { open() }
   }
   private func quickMenu() {
     let m = NSMenu(); func add(_ t: String, _ a: Selector, _ on: Bool = true, tick: Bool = false) { let i = m.addItem(withTitle: t, action: a, keyEquivalent: ""); i.target = self; i.isEnabled = on; i.state = tick ? .on : .off }
     m.autoenablesItems = false; let playing = model.phase == .playing; m.addItem(withTitle: model.pulse.health.title, action: nil, keyEquivalent: "").isEnabled = false; m.addItem(.separator())
     add(playing ? "Show Game" : "Show Window", #selector(show)); add("Full Screen", #selector(full), playing); add("Mute", #selector(mute), playing, tick: model.muted); add(model.card == nil ? "Look Again" : "Reconnect Card", #selector(again)); m.addItem(.separator()); add("Quit CaptureCade", #selector(quit))
-    if let b = item.button { m.popUp(positioning: nil, at: NSPoint(x: 0, y: b.bounds.maxY + 5), in: b) }
+    item.menu = m; item.button?.performClick(nil); item.menu = nil // the system places it
   }
   @objc private func show() { deeds.show() }; @objc private func full() { deeds.full() }; @objc private func mute() { model.muted.toggle() }; @objc private func again() { model.reconnect() }; @objc private func quit() { deeds.quit() }
 
@@ -213,12 +214,12 @@ final class MenuBar: NSObject, NSWindowDelegate {
     let (p, host) = MenuBar.sheet(Panel(model: model, pulse: model.pulse, screenRate: screenRate(), deeds: d)); p.delegate = self; panel = p
     let at = w.convertToScreen(b.convert(b.bounds, to: nil)), s = w.screen?.visibleFrame ?? at
     func fit() { let n = host.fittingSize, x = min(max(at.midX - n.width / 2, s.minX + 8), s.maxX - n.width - 8); p.setFrame(NSRect(x: x, y: at.minY - n.height - 6, width: n.width, height: n.height), display: true); p.invalidateShadow() }
-    fit(); model.pulse.$health.map(\.title).removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak p] _ in if p?.isVisible == true { DispatchQueue.main.async { fit() } } }.store(in: &bag)
+    fit(); growing = model.pulse.$health.removeDuplicates().dropFirst().map { _ in }.merge(with: model.$phase.removeDuplicates().dropFirst().map { _ in }).receive(on: RunLoop.main).sink { [weak p] _ in DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { if p?.isVisible == true { fit() } } }
     b.highlight(true); p.makeKeyAndOrderFront(nil)
   }
   func close() { panel?.close() }
   /// What a person sees up there right now.
   var face: (light: Health.Light, title: String) { (lamp.light, item.button?.title ?? "") }
   func windowDidResignKey(_ n: Notification) { close() }
-  func windowWillClose(_ n: Notification) { panel = nil; closedAt = CACurrentMediaTime(); item.button?.highlight(false) }
+  func windowWillClose(_ n: Notification) { panel = nil; growing = nil; closedAt = CACurrentMediaTime(); item.button?.highlight(false) }
 }

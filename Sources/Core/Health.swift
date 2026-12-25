@@ -38,10 +38,18 @@ enum GameHint: Equatable { case slowPort, slowCable, black, heat, silent, noSoun
 struct Vitals: Equatable { var shown = 0, new = 0, dropped = 0, uneven = 0.0, delay = 0.0, sound = 0.0, eased = false }
 
 /// Trouble has to last before it is called trouble, and to be over before the all-clear. One bad second is not worth a glance.
-struct Steadiness { private var bad: [Bool] = []; private(set) var rough = false
-  mutating func add(_ v: Vitals) { bad.append(v.dropped > 2 || (v.new > 10 && v.uneven > 0.15)); if bad.count > 8 { bad.removeFirst() }
-    let n = bad.filter { $0 }.count; if n >= 4 { rough = true } else if n == 0 || !bad.suffix(5).contains(true) { rough = false } }
-  mutating func reset() { bad = []; rough = false }
+struct Steadiness {
+  /// Whose fault a bad second is. A game that keeps its 30 or 60 and still looks uneven is ours; one that sends 27 is slow itself.
+  enum Second { case fine, ours, game }
+  private var past: [Second] = []; private(set) var rough = false, gameSlow = false
+  static func judge(_ v: Vitals) -> Second {
+    if v.dropped > 2 { return .ours }; guard v.new > 10, v.uneven > 0.08 else { return .fine }
+    return abs(v.new - 30) <= 1 || abs(v.new - 60) <= 2 ? (v.uneven > 0.15 ? .ours : .fine) : .game }
+  mutating func add(_ v: Vitals) {
+    past.append(Steadiness.judge(v)); if past.count > 8 { past.removeFirst() }
+    func lasting(_ was: Bool, _ k: Second) -> Bool { past.filter { $0 == k }.count >= 4 || (was && past.suffix(5).contains(k)) }
+    rough = lasting(rough, .ours); gameSlow = lasting(gameSlow, .game) }
+  mutating func reset() { past = []; rough = false; gameSlow = false }
 }
 
 /// The light in the menu bar and the words that go with it.
@@ -51,11 +59,11 @@ struct Health: Equatable {
   enum Action { case settings, reconnect, useCard }
   var light = Light.off, title = "", text = "", action: Action?
   /// Good to know, but nothing is wrong.
-  var note = ""
+  var note = "", noteIcon = "headphones"
   /// The pictures themselves are fine, whatever else may not be.
   var smooth = true
 
-  static func of(_ phase: GamePhase, hint: GameHint?, card: String?, now v: Vitals, rough: Bool) -> Health {
+  static func of(_ phase: GamePhase, hint: GameHint?, card: String?, now v: Vitals, rough: Bool, gameSlow: Bool = false) -> Health {
     switch phase {
     case .waiting, .gone: return Health(light: .off, title: phase.title, text: phase == .gone ? phase.text(card: card) : "Your game appears by itself once it is plugged in.")
     case .starting, .permission: return Health(light: .working, title: phase.title, text: phase.text(card: card))
@@ -71,7 +79,8 @@ struct Health: Equatable {
     if rough { return Health(light: .notice, title: "Not quite smooth", text: "Some pictures come late. Close apps that work hard. If it stays, reconnect the card.", action: .reconnect, smooth: false) }
     if v.eased { return Health(light: .notice, title: "Taking it easier", text: "This \(thisDevice) is busy or warm, so extra picture work is reduced. The game keeps running.") }
     var h = Health(light: .good, title: v.new < 3 ? "Ready, the picture is still" : "Playing smoothly")
-    if v.sound - v.delay > 90 { h.note = "Wireless headphones run about \(Int(((v.sound - v.delay) / 10).rounded()) * 10) ms behind the picture. Wired ones and the speakers stay in time." }
+    if gameSlow { h.title = "Playing"; h.note = "The game itself is slower right now. That comes from the console, not from this \(thisDevice)."; h.noteIcon = "gamecontroller" }
+    else if v.sound - v.delay > 90 { h.note = "Wireless headphones run about \(Int(((v.sound - v.delay) / 10).rounded()) * 10) ms behind the picture. Wired ones and the speakers stay in time." }
     return h
   }
 }

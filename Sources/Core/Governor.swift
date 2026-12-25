@@ -20,7 +20,7 @@ struct Governor {
     let lateShare = Double(late) / Double(total), load = busy / span
     late = 0; total = 0; busy = 0; start = now
     // Late while the graphics chip is mostly idle is not a slow chip, and doing less would not help.
-    if (lateShare > 0.05 && load > 0.25) || load > 0.8, level < .plain {
+    if (lateShare > 0.05 && load > 0.25 && level < .lightScaling) || load > 0.8, level < .plain { // a slightly uneven 60 beats a clean 30: only a full chip gives the made pictures up
       if now - goodSince < 20 { patience = min(300, patience * 2) } // stepping up just failed: wait longer next time
       level = Level(rawValue: level.rawValue + 1)!; goodSince = now
     } else if (lateShare > 0.01 && load > 0.25) || load > 0.5 { goodSince = now }

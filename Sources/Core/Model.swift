@@ -47,7 +47,7 @@ final class Model: ObservableObject {
     source.onCards = { [weak self] in self?.look() }
     source.onTrouble = { [weak self] m in self?.recover(m) }
     source.onSound = { [sound] l, d, n in sound.feed(l, d, frames: n) }
-    timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.second() }
+    let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.second() }; RunLoop.main.add(t, forMode: .common); timer = t // also while a menu is open
     NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main) { [weak self] _ in self?.heat() }
     NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in self?.heat() }
     heat()
@@ -169,11 +169,12 @@ final class Pulse: ObservableObject {
   /// Pictures shown in each of the last sixty seconds, newest last.
   @Published private(set) var past: [Int] = []
   /// Calm to read: the middle of the last three seconds.
-  var rate: Int? { now.new < 3 ? nil : past.suffix(3).sorted()[past.suffix(3).count / 2] }
+  var rate: Int? { now.new < 3 || past.isEmpty ? nil : past.suffix(3).sorted()[past.suffix(3).count / 2] }
   private var steady = Steadiness(), warm = 0
   func fresh() { steady.reset(); past = []; now = Vitals(); warm = 0 }
   func take(_ p: GamePhase, hint: GameHint?, card: String?, _ v: Vitals?) {
-    if let v { now = v; past.append(v.shown); if past.count > 60 { past.removeFirst() }; warm += 1; if warm > 4 { steady.add(v) } } // the first seconds of a start are always rough
-    let h = Health.of(p, hint: hint, card: card, now: now, rough: steady.rough); if h != health { health = h }
+    if let v { now = v; warm += 1; if warm > 1 { past.append(v.shown) }; if past.count > 60 { past.removeFirst() }; // the first second is only part of one
+      if warm > 4 { steady.add(v) } } // the first seconds of a start are always rough
+    let h = Health.of(p, hint: hint, card: card, now: now, rough: steady.rough, gameSlow: steady.gameSlow); if h != health { health = h }
   }
 }
