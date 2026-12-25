@@ -5,3 +5,12 @@
 
 The signature is a self-made certificate in `~/.siliconcapture-signing`. It keeps the camera permission across updates on
 this Mac. Other people's Macs will warn about it; giving the app to others properly needs an Apple Developer account.
+
+## What search engines and GitHub read
+
+Set these with the first publish; the README's title and first lines use the same words.
+
+- **Description:** Capture card app for Mac. Play PS5, Xbox or Switch at 60 fps through a USB capture card, with cameras for streaming. Native for Apple silicon.
+- **Topics:** capture-card, macos, apple-silicon, ps5, frame-interpolation, frame-generation, 60fps, hdmi-capture, uvc, usb-video, metal, swift, streaming, webcam-overlay, menubar-app, console-gaming, low-latency, obs-alternative
+- **Release title:** CaptureCade <version>: capture card app for Mac
+- **Social preview** (Settings, General): the banner as a 1280 x 640 picture, `docs/assets/social.png`.

@@ -2,14 +2,16 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/banner-light.svg">
-    <img alt="CaptureCade" src="docs/assets/banner-light.svg" width="820">
+    <img alt="CaptureCade, a native capture card app for Mac with Apple silicon: 30 fps in, 60 fps out" src="docs/assets/banner-light.svg" width="820">
   </picture>
 </p>
 
-<h1 align="center">Play GTA 6 at 60 fps on your Mac</h1>
+<h1 align="center">Capture card app for Mac: play your console at 60 fps</h1>
 
-<p align="center">Plug in a USB capture card, open the app, play. No OBS or QuickTime needed.<br>
-30 fps games run at 60, and your cameras go right into the picture. Tested with GTA 6 on a PlayStation 5.</p>
+<p align="center">Connect a PS5, Xbox or Switch to your Mac with a USB capture card and play in a window or full screen.<br>
+30 fps games are shown at 60, and your cameras go right into the picture. No OBS or QuickTime needed.</p>
+
+<p align="center"><sub>Tested with GTA 6 on a PlayStation 5: 30 fps from the console, 59 to 60 on the Mac. The game runs on your console, not on the Mac.</sub></p>
 
 <p align="center"><a href="https://github.com/san-gitlogin/CaptureCade/releases/latest"><b>Download for Mac</b></a> · 1 MB · Apple silicon · macOS 14 or later · free for personal use</p>
 
@@ -38,14 +40,14 @@
 | **Lowest delay** | One switch for fast games |
 | **Fixes itself** | Comes back after a pulled cable or a sleeping console, and says what is wrong |
 
-## Why not OBS or QuickTime?
+## Why not OBS or QuickTime for a capture card?
 
 They show the picture as it arrives: 30 fps stays 30. CaptureCade is made for playing, and uses the GPU in your Mac to draw the missing frames.
 In GTA 6 that gave 59 to 60 fps with no dropped frames, for about 20 % of one processor core. [All numbers](docs/MEASURED.md)
 
 It is a native app in Swift and Metal: 1 MB, no driver, no account, no network.
 
-## Cameras
+## Cameras and streaming
 
 <p align="center"><img src="docs/assets/screens/04-beside.png" width="620" alt="The game on the left, two cameras beside it on the right"></p>
 
@@ -71,7 +73,7 @@ The icon shows how your game is running. Click it for quick controls.
   <img src="docs/assets/screens/08-adjust.png" width="270" alt="Sliders for one camera: position, shape, edges">
 </p>
 
-## Install
+## Install on macOS
 
 1. Open the [download](https://github.com/san-gitlogin/CaptureCade/releases/latest) and drag **CaptureCade** to **Applications**.
 2. Open it. macOS says it cannot check the app: click **Done**.
