@@ -1,0 +1,14 @@
+{
+  "_about": "CaptureCade's public release keys. The private halves never enter the repository. docs/RELEASING.md.",
+  "release": {
+    "alg": "ECDSA P-256 SHA-256",
+    "public_pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEeEbymZ6EgfDrEQm2+yN/VUCHJH0z\nZSyvwdFHRjs7RGD0mjggWbJtln9x2uQU07sAAlF2ObNe40sfIiDhNocAww==\n-----END PUBLIC KEY-----\n",
+    "signs": "SHA256SUMS -> SHA256SUMS.sig (DER)"
+  },
+  "macos_signing": {
+    "subject": "Silicon Capture Development",
+    "sha1": "902BC759F4781DC61DC8678E1840126659762D55",
+    "valid_until": "2036-12",
+    "note": "The app's first name. It stays: macOS ties the camera permission to it."
+  }
+}
