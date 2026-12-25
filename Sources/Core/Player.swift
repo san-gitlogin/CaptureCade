@@ -163,9 +163,12 @@ final class Player: NSObject {
   }
   /// Always the same moment within a refresh: what is even here is even on the glass. Late in it, because the way to the
   /// glass ends at a fixed point: measured on a real game, 17 ms from here against 25 from the start of the refresh.
+  private var lastTick = 0.0 // display thread
   private func steady(_ c: CADisplayLink) {
     let wait = c.timestamp + 0.72 * lock.withLock { pacer.refresh } - CACurrentMediaTime(); if wait > 0.0002, wait < 0.02 { Player.sleep(wait) }
-    autoreleasepool { let now = CACurrentMediaTime(); draw(now, deadline: now + 0.012) { p, s, l in p.glide(now, upTo: l == .plain ? 0 : Player.rate(s, l)) } }
+    // By the screen's clock, not by counting calls: waiting for a buffer can cost a call, and that must not add up.
+    let passed = lastTick > 0 ? max(1, min(60, Int(((c.timestamp - lastTick) / lock.withLock { pacer.refresh }).rounded()))) : 1; lastTick = c.timestamp
+    autoreleasepool { let now = CACurrentMediaTime(); draw(now, deadline: now + 0.012) { p, s, l in p.glide(now, passed: passed, upTo: l == .plain ? 0 : Player.rate(s, l)) } }
   }
   private static let base: mach_timebase_info = { var b = mach_timebase_info(); mach_timebase_info(&b); return b }()
   private var drawTime = 0.002 // under `lock`

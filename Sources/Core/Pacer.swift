@@ -45,7 +45,7 @@ struct Pacer<Content> {
   // timeline, and every refresh then shows what belongs at that moment, made from the two pictures around it if need be.
 
   private struct Picture { let content: Content, place: Double, before: Double, arrival: Double, id: Int; var ready = false }
-  private var pictures: [Picture] = [], heardSince = 0, id = 0, place = 0.0, steps: [Int] = [], line = 0.0, shownAt = -1.0, rest = 0.0, wait = 0, history: [Int] = [], stride = 0.0, again = false
+  private var pictures: [Picture] = [], heardSince = 0, id = 0, place = 0.0, steps: [Int] = [], line = 0.0, shownAt = -1.0, rest = 0.0, wait = 0, history: [Int] = [], stride = 0.0, again = false, starving = false
   /// The rate the console means: 60, not the 60.8 a card may make of it.
   private var beats: Double { let r = 1 / signal; return [24, 25, 30, 50, 60, 100, 120, 144, 240].first { abs($0 - r) < $0 * 0.03 } ?? r }
 
@@ -63,19 +63,22 @@ struct Pacer<Content> {
   }
   mutating func ready(_ n: Int) { if let i = pictures.firstIndex(where: { $0.id == n }) { pictures[i].ready = true } }
 
-  /// Called once for every refresh. `rate` 0 makes no pictures, it only evens out the real ones.
-  mutating func glide(_ now: Double, upTo rate: Double) -> Step? {
+  /// Called for every refresh. `passed` is how many there really were since the last call: one that was missed must not
+  /// become lasting delay. `rate` 0 makes no pictures, it only evens out the real ones.
+  mutating func glide(_ now: Double, passed: Int = 1, upTo rate: Double) -> Step? {
     let hz = (1 / refresh).rounded(), out = min(hz, rate > 0 ? rate : beats), every = max(1, Int((hz / out).rounded()))
     var step = beats * Double(every) / hz; let quarter = (step * 4).rounded() / 4; if quarter > 0, abs(step - quarter) < step * 0.01 { step = quarter }
     guard let newest = pictures.last(where: { $0.ready }) else { return nil }
     if step != stride { stride = step; line = (line / step).rounded(.down) * step; history = []; rest = 0 }
-    wait -= 1; guard wait <= 0 || again else { return nil }
+    wait -= passed; guard wait <= 0 || again else { return nil }
+    let late = starving || again ? 0 : min(-wait, every * 6)
     let ahead = pictures.filter { $0.ready && $0.place > line }.count
     if newest.place - line > 8 || ahead > 4 { line = newest.place - step; history = []; rest = 0 } // a pause, a restart, or far behind: join the present
     if newest.place < line + step - 1e-6 { // not there yet: this refresh keeps the old picture, the next one looks again
-      history = []; if again, let p = pictures.first(where: { $0.place >= shownAt - 1e-9 }) ?? pictures.last { again = false; return make(p, shownAt, now) }
+      history = []; starving = true; if again, let p = pictures.first(where: { $0.place >= shownAt - 1e-9 }) ?? pictures.last { again = false; return make(p, shownAt, now) }
       return nil }
-    line += step; wait = every; again = false
+    if starving, let last = pictures.last(where: { $0.ready }) { line = max(line, min(last.place, line + last.place - last.before) - max(step, Double(steps.sorted()[steps.count / 2]))) } // the game itself paused: join it, do not play the pause
+    line = min(line + step * Double(1 + late / every), max(line + step, newest.place)); wait = every - late % every; again = false; starving = false
     // How long the picture had been waiting, in refreshes. If even the shortest wait of the last second or so was a whole one, the reserve is too big.
     if let p = pictures.first(where: { $0.place >= line - 1e-9 }) { history.append(Int((now - p.arrival) / refresh - 0.6)) }
     let enough = Int(hz / Double(every) * 1.4); if history.count > enough { history.removeFirst() }

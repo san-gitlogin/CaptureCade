@@ -54,13 +54,15 @@ func play(signal: Double, game: Double, screen: Double, rate: Double, seconds: D
   res.evenness = Double(positions.filter { abs($0 - usual) < 0.0005 }.count) / Double(positions.count); res.delay = delays.reduce(0, +) / Double(delays.count) * 1000; return res
 }
 /// A real or modelled card's frames through the glide. Stutter: the share of pictures where the motion runs at less than a fifth or more than 1.8 times its speed.
-func glide(_ frames: [(Double, Bool)], truth: [Double]?, fps: Double, screen: Double, rate: Double, burst: Double = 0) -> (stutter: Double, delay: Double, shown: Double, worst: Double) {
+func glide(_ frames: [(Double, Bool)], truth: [Double]?, fps: Double, screen: Double, rate: Double, lossy: Bool = false) -> (stutter: Double, delay: Double, shown: Double, worst: Double) {
   var p = Pacer<Int>(), a = 0, k = -1, now = 0.0037, last: (Double, Double)?, off = 0, n = 0, delays: [Double] = [], worst = 0.0, queue: [(Double, Int)] = []; p.refresh = 1 / screen
   func at(_ i: Int) -> Double { i < 0 ? 0 : truth.map { $0[min(i, $0.count - 1)] } ?? Double(i) / fps }
-  while a < frames.count { now += 1 / screen
+  var gone = 0, since = 9, dice = Rand(s: 5)
+  while a < frames.count { now += 1 / screen; gone += 1; since += 1; let blocked = lossy && ((since == 1 && rate < screen) || dice.next() < 0.004) // the app is held up and misses a refresh
     while a < frames.count, frames[a].0 <= now { let f = frames[a]; p.heard(f.0); if !f.1 { k += 1; queue.append((f.0 + 0.005, p.arrive(k, at: f.0))) }; a += 1 }
     while let q = queue.first, q.0 <= now { p.ready(q.1); queue.removeFirst() }
-    if let s = p.glide(now, upTo: rate) { let here = at(s.content - 1) + (at(s.content) - at(s.content - 1)) * s.t
+    if blocked { continue }; let passed = gone; gone = 0
+    if let s = p.glide(now, passed: passed, upTo: rate) { since = 0; let here = at(s.content - 1) + (at(s.content) - at(s.content - 1)) * s.t
       if let l = last, now > 6 { let v = (here - l.1) / (now - l.0); n += 1; if abs(v - 1) > 0.8 { off += 1 }; worst = max(worst, v); if s.t > 0.999 { delays.append((now - s.arrival) * 1e3) } }
       last = (now, here) } }
   return (100 * Double(off) / Double(max(1, n)), delays.sorted()[delays.count / 2], Double(n) / (now - 6), worst)
@@ -75,6 +77,7 @@ func gliding() {
     return (out, truth) }
   for (screen, rate, stutter, delay) in [(120.0, 60.0, 1.0, 46.0), (120, 120, 0.3, 54), (60, 60, 0.3, 48)] { let g = glide(gta, truth: nil, fps: 30, screen: screen, rate: rate)
     check(g.stutter < stutter && g.delay < delay, String(format: "real GTA 6 at %.0f on a %.0f Hz screen: %.2f%% stutters, %.1f shown/s, delay %.0f ms", rate, screen, g.stutter, g.shown, g.delay)) }
+  do { let g = glide(gta, truth: nil, fps: 30, screen: 120, rate: 60, lossy: true); check(g.stutter < 1 && g.delay < 46, String(format: "real GTA 6 while the app keeps missing refreshes: %.2f%% stutters, delay does not add up: %.0f ms", g.stutter, g.delay)) }
   for (fps, speed) in [(60, 60.83), (30, 60.83), (60, 60.0001), (30, 60.0001)] { let (f, truth) = card(fps, speed); for (screen, rate) in [(120.0, 60.0), (120, 120), (60, 60)] { let g = glide(f, truth: truth, fps: Double(fps), screen: screen, rate: rate)
     check(g.stutter < 0.45 && g.shown > rate * 0.985 && g.delay < (speed > 60.1 ? 50 : 40), String(format: "%d fps game, card at %.2f, shown at %.0f on %.0f Hz: %.2f%% stutters, %.1f shown/s, delay %.0f ms", fps, speed, rate, screen, g.stutter, g.shown, g.delay)) } }
   do { let (f, truth) = card(30, 60.0001), g = glide(f, truth: truth, fps: 30, screen: 120, rate: 0); check(g.stutter < 0.1 && abs(g.shown - 30) < 0.6, String(format: "no made pictures: %.1f shown/s, %.2f%% stutters, delay %.0f ms", g.shown, g.stutter, g.delay)) }

@@ -185,8 +185,11 @@ Showing pictures as they arrive cannot be even then. Now each gets its place on 
 shows what belongs there. **Tried and dropped:** guessing which frame was lost and scheduling by it (no better for 30 fps games);
 steering the speed like the sound clock (even, but 30 ms more delay). **Measured** on the recorded GTA 6 times: stutters 3.7 % before,
 0.3 % now at 60, 0.8 % and 0.1 % at 120. On the real screen 1340 of 1343 pictures stayed exactly two refreshes.
+The first version counted calls instead of time: every missed refresh stayed as delay, up to 124 ms within two minutes of real play.
+Now the screen's own clock counts, and a pause of the game itself is joined, not played through.
 A fixed show time of 0.001 shows nothing at all; it has to be a moment that has just passed.
 
 - `real GTA 6 at`
+- `real GTA 6 while the app keeps missing refreshes`
 - `a slow scene after a fast one: no picture is taken for a repeat`
 - `a 30 fps game filled to 60 is evenly spaced`
