@@ -238,3 +238,26 @@ A device given to a camera is never opened as the game, and the game's card is n
 - `the game's own card is never offered as a camera; a second card is`
 - `no test ever opens a person's own camera`
 - `built-in, iPhone and plugged-in cameras are all looked for`
+
+## D-23 · 2026-12-25 · Fixed places, and the game is never cut
+
+Asked for by the owner: "video on the left and game on the right without cutting the game, like snapping windows". The window is
+divided by `Layout.plan`; the game is drawn smaller into its own area by the same single pass as before, so it costs nothing. The area
+is apart from the player's settings: a change of those restarts the pacing, and dragging a divider would stutter.
+A camera snaps only within 16 points of an edge, so that placing one near the edge stays easy.
+
+- `divided windows: the game whole and in shape, nothing covers anything`
+- `camera left, game right: the game is whole and as smooth`
+- `every fixed layout: from the menu, two cameras beside the game, the game's area handed on`
+
+## D-24 · 2026-12-25 · Cameras in a process of their own
+
+With the owner's three real cameras the game lost a second whenever they were switched on: 6 pictures, then 114 at once, and a break
+in the sound. Measured: `startRunning` took 1.1 s and every other capture of the same process stood still that long; from a second
+process there was no gap at all. So the cameras moved into an XPC helper inside the app. This changes D-22: pictures now pass through
+the app as shared memory, 30 a second for each camera, on a thread of their own, and are handed to a system layer at once.
+**After:** no gap over 45 ms while three cameras start, helper at 5 % of a core. Killed on purpose it is back in two seconds.
+The helper never asks for permission and ends with the app, so no camera can stay on by itself.
+
+- `the app never starts a camera in its own process`
+- `a real device as a camera over a simulated game`

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0
+
+- Fixed places for cameras, like snapping windows: left, right, above, below or on both sides. The game gets an area of its own and is never cut. Pick one from the camera menu or the menu bar panel, press L for the next, or pull a camera to an edge of the window and let go.
+- Pull the gap between them to share the room differently. Hide all cameras and the game grows back.
+- Cameras run in a helper of their own. Starting one used to hold up the game for a second; now nothing is felt, and a camera that crashes comes back without the game noticing.
+- Option-drag slides a camera's picture inside its frame, so that you are in the middle of a narrow place.
+
 ## 0.7.0
 
 - Your own cameras over the game, up to four: drag to move, pull a corner to resize, scroll to grow, arrow keys to nudge. They settle on margins, the middle and each other; hold Command to place freely.

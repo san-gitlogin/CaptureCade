@@ -1,6 +1,6 @@
 # Where things stand
 
-Version 0.7.0, 2026-12-25. Local git only; nothing is published.
+Version 0.8.0, 2026-12-25. Local git only; nothing is published.
 
 **Works, measured:** everything in `tests/run.py`. The owner's V-Z632 opens by itself and delivers 30 of 30 frames.
 
@@ -15,7 +15,10 @@ Version 0.7.0, 2026-12-25. Local git only; nothing is published.
 - [x] Long run: 25 minutes of GTA 6 while streaming, 2026-12-25: sound without a gap, memory 187 to 193 MB, no heat warning.
 - [x] Three demo cameras over the running GTA 6, 2026-12-25: 59.9 shown, 0 dropped, 0.7 % uneven, the same as without. Dragged, snapped, pulled, scrolled, locked and set apart with a real mouse.
 - [ ] With 0.7.0 not run again: chaos, iPad, the whole speed set. Three cameras at 120 cost about four pictures a second in one run: measure again.
-- [ ] A person's own camera, two displays, and OBS taking the window: not tried yet.
+- [x] The owner's own MacBook camera, 2026-12-25: 60 shown, 0 % uneven while it runs.
+- [x] The MacBook camera and two iPhones at once over the real game: 30 pictures a second each, helper at 5 % of a core, no gap in the game when they start.
+- [ ] With 0.8.0 not run: scenarios, chaos, iPad, speed, card tiers (the owner was using the Mac).
+- [ ] Two displays, and OBS taking the window: not tried yet.
 - [x] The menu bar icon live, clicked with a real mouse over a running GTA 6, 2026-12-25. Panel open or closed: the same processor use.
 - [ ] Liquid Glass never seen: this Mac runs macOS 15.
 - [x] All tiers with 0.6.0, except: the processor limit of the GTA 6 case (16.5 % against 12). The build before measures the same at that moment, Spotlight was busy. To be repeated on a quiet Mac.

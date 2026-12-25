@@ -40,7 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     host = ClearHost(rootView: Root(shell: shell, model: model, full: { [weak self] in guard let self else { return }; if let f = self.fullPressed { f() } else { self.window.toggleFullScreen(nil) } }, settings: { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera")!) }, cameras: { [weak self] in guard let self, let e = NSApp.currentEvent else { return }; NSMenu.popUpContextMenu(self.cameras.menu(), with: e, for: self.view) }))
     cameras = Cameras(store: pretend == nil && sim == nil ? store : nil, devices: { [weak self] in self?.pretend.map { n in (0..<n).map { Card(id: "pretend \($0)", name: "Demo Camera \($0 + 1)") } } ?? (self?.sim == nil || self?.args.contains("--live-camera") == true ? Cameras.connected() : []) }, make: pretend == nil ? nil : { id, tell in PretendFeed(Int(id.suffix(1)) ?? 0, tell: tell) })
     cameras.game = { [weak self] in self?.model.card?.id }; cameras.ratio = { [weak self] in let r = self?.player.signal.ratio ?? 0; return r > 0.2 ? r : 16.0 / 9 }; cameras.reserve = { [weak self] in self?.model.reserved = $0 }; model.onLook = { [weak self] in DispatchQueue.main.async { self?.cameras.refresh() } }
-    stage = Stage(cameras); stage.ratio = cameras.ratio; stage.frame = view.bounds; stage.autoresizingMask = [.width, .height]
+    stage = Stage(cameras); stage.ratio = cameras.ratio; stage.area = { [weak self] in self?.player.area = $0 }; stage.frame = view.bounds; stage.autoresizingMask = [.width, .height]
     host.solid = { [weak self] in self?.model.phase != .playing }; host.sizingOptions = []; host.frame = view.bounds; host.autoresizingMask = [.width, .height]; view.addSubview(stage); view.addSubview(host)
     player.onSize = { [weak self] w, h in DispatchQueue.main.async { self?.window.contentAspectRatio = NSSize(width: w, height: h); self?.stage.refresh() } }
     model.$phase.receive(on: RunLoop.main).sink { [weak self] _ in self?.tidy() }.store(in: &bag); model.$hint.receive(on: RunLoop.main).sink { [weak self] _ in self?.tidy() }.store(in: &bag); model.$showDetails.receive(on: RunLoop.main).sink { [weak self] _ in self?.tidy() }.store(in: &bag)
@@ -50,6 +50,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if args.contains("--card-test") { cardTest() } else if sim == nil { window.setFrameAutosaveName("game"); window.makeKeyAndOrderFront(nil); NSApp.activate(); if store!.bool(forKey: "full") { window.toggleFullScreen(nil) } } else { test() }
     model.look(); cameras.begin(); if let n = value("--live-camera"), let d = Cameras.connected().first(where: { $0.name == n && $0.kind == .card }) { cameras.add(d) } // tests: a capture card stands in, never a person's camera
     if args.contains("--list-cameras") { Log.on = true; Log.write("cameras: " + Cameras.connected().map { "\($0.name) (\($0.kind))" }.joined(separator: ", ") + " | offered: " + Layout.offered(Cameras.connected(), game: model.card?.id, used: []).map(\.name).joined(separator: ", ")) }
+    if let s = value("--split").flatMap(Layout.Split.init) { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.cameras.snap(s) } }
+    if args.contains("--chatty") { Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in guard let self else { return }; Log.write("test: camera pictures so far " + self.cameras.looks.compactMap { c in (self.cameras.feeds[c.id] as? LiveFeed).map { "\($0.count) of \(String(format: "%.2f", $0.ratio))" } }.joined(separator: ", ") + " | tiles \(self.stage.count.over)+\(self.stage.count.apart), layout \(self.cameras.split)") } }
     model.chatty = args.contains("--chatty"); if let b = value("--camera-beat").flatMap(Double.init) { Timer.scheduledTimer(withTimeInterval: b, repeats: true) { [weak self] _ in self?.cameras.shown.toggle(); Log.write("test: cameras \(self?.cameras.shown == true ? "on" : "off")") } }; if let n = pretend { for i in 0..<n { cameras.add(Card(id: "pretend \(i)", name: "Demo Camera \(i + 1)")) } }
   }
   private var menuBar: MenuBar?, cameras: Cameras!, stage: Stage!
@@ -84,6 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { true }
   func applicationShouldTerminate(_ a: NSApplication) -> NSApplication.TerminateReply { quitting = true; model?.quit(); return .terminateNow }
 
+  @objc func nextLayout() { cameras.nextSplit() }
   @objc func toggleCameras() { cameras.shown.toggle() }
   @objc func mute() { model.muted.toggle() }
   @objc func details() { model.showDetails.toggle() }
@@ -98,6 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     v.addItem(.separator()); for (i, t) in ["Smooth Motion Off", "Smooth Motion 60", "Smooth Motion Highest"].enumerated() { let m = v.addItem(withTitle: t, action: #selector(fill(_:)), keyEquivalent: "\(i)"); m.tag = i; m.target = self; m.keyEquivalentModifierMask = [] }
     v.addItem(.separator()); for t in ["Cameras", "Show Game On"] { let i = v.addItem(withTitle: t, action: nil, keyEquivalent: ""), m = NSMenu(title: t); m.delegate = self; i.submenu = m }
     let sc = v.addItem(withTitle: "Show or Hide Cameras", action: #selector(toggleCameras), keyEquivalent: "c"); sc.target = self; sc.keyEquivalentModifierMask = []
+    let nx = v.addItem(withTitle: "Next Camera Layout", action: #selector(nextLayout), keyEquivalent: "l"); nx.target = self; nx.keyEquivalentModifierMask = []
     let l = h.addItem(withTitle: "Show Log in Finder", action: #selector(showLog), keyEquivalent: ""); l.target = self
     for m in [app, v, h] { let i = NSMenuItem(); i.submenu = m; bar.addItem(i) }; NSApp.mainMenu = bar
   }
@@ -188,7 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let at = { (v: [Double], p: Double) in v.isEmpty ? 0 : v[min(v.count - 1, Int(Double(v.count) * p))] }, sum = { (k: KeyPath<Player.Report, Int>) in Double(use.map { $0[keyPath: k] }.reduce(0, +)) }, snd = model.sound.state, sig = player.signal
     let phase: String; switch model.phase { case .waiting: phase = "waiting"; case .ask: phase = "ask"; case .permission: phase = "permission"; case .blocked: phase = "blocked"; case .starting: phase = "starting"; case .busy: phase = "busy"; case .playing: phase = "playing"; case .noPicture: phase = "noPicture"; case .gone: phase = "gone" }
     var r: [String: Any] = [:]
-    r["phase"] = phase; r["sawBusy"] = sawBusy; r["full"] = window.styleMask.contains(.fullScreen); r["cameras"] = "\(stage.count.over) over, \(cameras.states.values.filter { $0 == .on }.count) on"; r["panel"] = panelWalk.joined(separator: ", "); r["pressed"] = pressed.joined(separator: ", "); r["hint"] = model.hint.map { "\($0)" } ?? ""; r["card"] = model.card?.name ?? ""; r["mode"] = model.mode?.label ?? ""
+    r["phase"] = phase; r["sawBusy"] = sawBusy; r["full"] = window.styleMask.contains(.fullScreen); r["area"] = [player.area.minX, player.area.minY, player.area.width, player.area.height]; r["cameras"] = "\(stage.count.over) over, \(cameras.states.values.filter { $0 == .on }.count) on"; r["panel"] = panelWalk.joined(separator: ", "); r["pressed"] = pressed.joined(separator: ", "); r["hint"] = model.hint.map { "\($0)" } ?? ""; r["card"] = model.card?.name ?? ""; r["mode"] = model.mode?.label ?? ""
     r["layout"] = sig.code; r["width"] = sig.width; r["height"] = sig.height; r["brightest"] = sig.brightest; r["seconds"] = use.count
     r["events"] = events; r["in"] = sum(\.frames) / n; r["new"] = sum(\.new) / n; r["drawn"] = sum(\.drawn) / n; r["shown"] = Double(shown.count) / n
     r["filled"] = sum(\.made) / n; r["dropped"] = sum(\.dropped); r["late"] = sum(\.late); let usual = at(gaps, 0.5); r["uneven"] = 100 * Double(gaps.filter { abs($0 - usual) > 2 }.count) / Double(max(1, gaps.count)); r["gap50"] = usual; r["gap99"] = at(gaps, 0.99)

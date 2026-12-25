@@ -71,6 +71,7 @@ def static():
     calls = [p.name for p, t in text.items() if "Sources" in p.parts and re.search(r"URLSession|NWConnection|CFSocket|import Network\b", t)]
     faces = [p.name for p, t in text.items() if "tests" in p.parts and re.search(r"LiveFeed\(|builtInWide|--live-camera\W+(?!\W*r\[)", t) and p.name != "run.py"]
     kinds = text[ROOT / "Sources" / "Mac" / "Cameras.swift"]; note("static", "built-in, iPhone and plugged-in cameras are all looked for", all(k in kinds for k in (".builtInWideAngleCamera", ".continuityCamera", ".external")) and "NSCameraUseContinuityCameraDeviceType" in text[ROOT / "tools" / "build.sh"])
+    note("static", "the app never starts a camera in its own process", "AVCaptureSession(" not in kinds and "AVCaptureSession(" in text[ROOT / "Sources" / "Cameras" / "main.swift"])
     note("static", "no test ever opens a person's own camera", not faces, ", ".join(faces))
     note("static", "the app never talks to the network", not calls, ", ".join(calls))
     device = [p.name for p, t in text.items() if "Sources" in p.parts and "AudioObjectSetPropertyData" in t]
@@ -97,7 +98,7 @@ def pixels(): tool("pixels", ["Engine", "Scene"])
 def face():
     """The menu bar icon and its panel, drawn into build/face in every state without showing a window. Look at the pictures too."""
     obj = BUILD / "face.native.o"; sh(["clang", "-O2", "-target", "arm64-apple-macos14.0", "-c", CORE / "Native.c", "-o", obj])
-    r = sh(["swiftc", "-swift-version", "5", "-target", "arm64-apple-macos14.0", "-parse-as-library", "-import-objc-header", CORE / "Native.h", *sorted(CORE.glob("*.swift")), ROOT / "Sources" / "Mac" / "MenuBar.swift", ROOT / "Sources" / "Mac" / "Cameras.swift", ROOT / "tests" / "face.swift", obj, "-o", BUILD / "facetool"])
+    r = sh(["swiftc", "-swift-version", "5", "-target", "arm64-apple-macos14.0", "-parse-as-library", "-import-objc-header", CORE / "Native.h", *sorted(CORE.glob("*.swift")), ROOT / "Sources" / "Mac" / "MenuBar.swift", ROOT / "Sources" / "Mac" / "Cameras.swift", ROOT / "Sources" / "Cameras" / "Link.swift", ROOT / "tests" / "face.swift", obj, "-o", BUILD / "facetool"])
     if r.returncode: note("face", "compiles", False, "\n".join(l for l in r.stderr.splitlines() if "error" in l)[:600]); return
     r = sh([BUILD / "facetool", BUILD / "face"])
     for line in r.stdout.splitlines():
@@ -133,6 +134,7 @@ STORIES = [
     ("card pauses 60 ms again and again: delay does not build up", "--sim ps5 --stalls", 9, lambda r: r["phase"] == "playing" and r["wait95"] < 12 and r["shown"] > 45),
     ("with its menu bar icon and panel open the game stays as smooth", "--sim ps5 --menubar --panel", 9, lambda r: r["panel"] == "opened, lit good, 60 FPS, closed" and r["shown"] > 57 and r["dropped"] < 1),
     ("three cameras over the game: all run and it stays as smooth", "--sim ps5 --cameras 3", 8, lambda r: r["cameras"] == "3 over, 3 on" and r["shown"] > 57 and r["dropped"] < 1 and r["filled"] > 27),
+    ("camera left, game right: the game is whole and as smooth", "--sim ps5 --cameras 2 --split left", 8, lambda r: r["cameras"] == "2 over, 2 on" and 0.25 < r["area"][0] < 0.35 and r["shown"] > 57 and r["dropped"] < 1),
     ("every button and key does its job when pressed", "--sim usb2 --press", 9, lambda r: r["pressed"] == "full, mute, sound on, motion off, motion 60, motion most, options, key m, key i, key 1, close"),
     ("window dragged through sixty sizes", "--sim ps5 --resize", 9, lambda r: r["phase"] == "playing" and r["shown"] > 45),
 ] + [(f"broken frames and odd sound, kind {k}", f"--sim ps5 --strange {k}", 6, lambda r: r["phase"] == "playing" and r["shown"] > 20) for k in range(7)]

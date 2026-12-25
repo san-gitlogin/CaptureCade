@@ -35,7 +35,7 @@ class StandInGlass: NSView { @objc dynamic var cornerRadius: CGFloat = 0; @objc 
   var sizes: [String] = [], titles = Set<String>()
   for (n, set) in states { set(); titles.insert(model.pulse.health.title)
     for dark in [true, false] { let h = NSHostingView(rootView: Panel(model: model, pulse: model.pulse, cameras: ["good", "rough"].contains(n) ? cams : none, screenRate: 120, deeds: Deeds())); h.sizingOptions = .intrinsicContentSize; h.frame = NSRect(origin: .zero, size: h.fittingSize); if dark { sizes.append("\(n) \(Int(h.frame.height))") }
-      if h.frame.width != Panel.width || h.frame.height > 860 || h.frame.height < 120 { check(false, "\(n) fits: \(h.frame.size)") }
+      if h.frame.width != Panel.width || h.frame.height > 900 || h.frame.height < 120 { check(false, "\(n) fits: \(h.frame.size)") }
       save(picture(h, back: dark ? NSColor(white: 0.16, alpha: 1) : NSColor(white: 0.93, alpha: 1), dark: dark), "panel-\(n)-\(dark ? "dark" : "light")") } }
   check(true, "heights: " + sizes.joined(separator: ", ")); check(titles.count == states.count - 1, "each state has words of its own (\(titles.count) titles; AirPods share the good one)")
   print("Icon")
@@ -63,6 +63,11 @@ class StandInGlass: NSView { @objc dynamic var cornerRadius: CGFloat = 0; @objc 
   check(dead.isEmpty, "every choice in a camera's menu changes something" + dead.map { " NOT \($0)" }.joined())
   _ = press(cams.menu(), "Arrange", Layout.Style.column.name); check(abs(cams.looks[0].x - cams.looks[1].x) < 1e-6, "arranging works from the menu")
   let stage = Stage(cams); stage.frame = NSRect(x: 0, y: 0, width: 1120, height: 630); stage.layoutSubtreeIfNeeded(); stage.refresh(); check(stage.count.over == 2, "two cameras lie over the game")
+  var where_: [CGRect] = []; stage.area = { where_.append($0) }; var slips: [String] = []
+  for s in Layout.Split.allCases { if !press(cams.menu(), "Layout", s.name) { slips.append("\(s): not in the menu"); continue }; stage.refresh(); let a = where_.last ?? .zero, live = cams.looks.filter { !$0.hidden }.compactMap { stage.place($0.id) }, g = CGRect(x: a.minX * 1120, y: a.minY * 630, width: a.width * 1120, height: a.height * 630)
+    if s == .over ? a != CGRect(x: 0, y: 0, width: 1, height: 1) : live.count != 2 || live.contains(where: { $0.insetBy(dx: 0.5, dy: 0.5).intersects(g) }) { slips.append("\(s): \(a)") } }
+  check(slips.isEmpty, "every fixed layout: from the menu, two cameras beside the game, the game's area handed on" + slips.map { " NOT \($0)" }.joined())
+  cams.snap(.left); stage.refresh(); cams.edit("pretend 0") { $0.hidden = true }; cams.edit("pretend 1") { $0.hidden = true }; stage.refresh(); check(where_.last == CGRect(x: 0, y: 0, width: 1, height: 1), "all cameras hidden: the game grows back to the whole window"); cams.edit("pretend 0") { $0.hidden = false }; cams.edit("pretend 1") { $0.hidden = false }; cams.snap(.over); stage.refresh()
   _ = press(cams.menu(for: id), "Remove"); stage.refresh(); check(stage.count.over == 1 && cams.look(id) == nil && cams.free.map(\.id) == [id], "a removed camera is gone, stopped and free again")
   var plugged = three; let loose = Cameras(store: nil, devices: { plugged }, make: { PretendFeed(0, tell: $1) }); loose.add(three[0]); RunLoop.current.run(until: Date() + 0.3); plugged = []; loose.refresh(); let lost = loose.states[id]; plugged = three; loose.refresh(); RunLoop.current.run(until: Date() + 0.3)
   check(lost == .gone && loose.states[id] == .on && loose.look(id) != nil, "unplugged it says so, plugged back in it returns to its place")

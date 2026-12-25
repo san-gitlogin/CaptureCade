@@ -34,6 +34,9 @@ final class Player: NSObject {
   private let lock = NSLock()
   private var _settings = Settings(), _signal = Signal(), report = Report(), pacer = Pacer<Engine.Motion>(), governor = Governor(), last: (Engine.Motion, Double)?, fit: (Int, Int)?
   var settings: Settings { get { lock.withLock { _settings } } set { let old: Settings = lock.withLock { let o = _settings; _settings = newValue; if o != newValue { pacer.clear() }; return o }; clock?.isPaused = !newValue.visible; bell.signal(); if old != newValue { redraw() } } }
+  /// Where in the window the game goes, in parts of it. Apart from the settings, because dragging a divider must not restart the pacing.
+  var area: CGRect { get { lock.withLock { _area } } set { let new = lock.withLock { let n = _area != newValue; _area = newValue; return n }; if new { redraw() } } }
+  private var _area = CGRect(x: 0, y: 0, width: 1, height: 1)
   var signal: Signal { lock.withLock { _signal } }
   var level: Governor.Level { lock.withLock { governor.level } }
   func take() -> Report { lock.withLock { let r = report; report = Report(); return r } }
@@ -173,19 +176,19 @@ final class Player: NSObject {
   }
   private func draw(_ now: Double, deadline: Double, _ choose: (inout Pacer<Engine.Motion>, Settings, Governor.Level) -> Pacer<Engine.Motion>.Step?) { stage.lock(); defer { stage.unlock() }
     let size = layer.drawableSize
-    let (step, set, ratio, best, level): (Pacer<Engine.Motion>.Step?, Settings, Double, Bool, Governor.Level) = lock.withLock {
+    let (step, set, ratio, best, level, area): (Pacer<Engine.Motion>.Step?, Settings, Double, Bool, Governor.Level, CGRect) = lock.withLock {
       let ratio = _signal.ratio
       // Follow the window size once it has stopped changing; every change restarts the motion history.
-      let s = min(size.width / ratio, size.height), want = (Int(s * ratio), Int(s)); if fitWanted?.0 != want.0 { fitWanted = want; fitSince = now } else if now - fitSince > 0.3 { fit = want }
-      return (choose(&pacer, _settings, governor.level), _settings, ratio, _settings.metalFX && governor.level < .lightScaling, governor.level)
+      let s = min(size.width * _area.width / ratio, size.height * _area.height), want = (Int(s * ratio), Int(s)); if fitWanted?.0 != want.0 { fitWanted = want; fitSince = now } else if now - fitSince > 0.3 { fit = want }
+      return (choose(&pacer, _settings, governor.level), _settings, ratio, _settings.metalFX && governor.level < .lightScaling, governor.level, _area)
     }
     guard let step, size.width >= 16, size.height >= 16 else { return }
     use(step.content.dynamic)
     guard let d = layer.nextDrawable(), let cb = engine.queue.makeCommandBuffer() else { note { $0.dropped += 1 }; return }
     lock.withLock { last = (step.content, step.t); report.drawn += 1; report.waited.append((now - step.due) * 1e3) }
     let made = step.t < 0.999 && step.content.flow != nil, t = engine.picture(step.content, at: step.t, in: cb)
-    if set.burden > 0 { for _ in 0..<set.burden { _ = engine.picture(step.content, at: step.t, in: cb); engine.show(t, on: d.texture, in: cb, shape: ratio, best: best) } }
-    engine.show(t, on: d.texture, in: cb, shape: ratio, best: best)
+    if set.burden > 0 { for _ in 0..<set.burden { _ = engine.picture(step.content, at: step.t, in: cb); engine.show(t, on: d.texture, in: cb, shape: ratio, best: best, area: area) } }
+    engine.show(t, on: d.texture, in: cb, shape: ratio, best: best, area: area)
     d.addPresentedHandler { [weak self] x in guard x.presentedTime > 0 else { return }
       self?.note { $0.shown.append(x.presentedTime); if made { $0.made += 1 } else { $0.delay.append((x.presentedTime - step.arrival) * 1e3) } } }
     // Waiting for a free buffer is the screen's pace, not a slow chip: the clock for the governor starts after it.

@@ -27,6 +27,7 @@ Sources/Core/     shared by Mac and iPad
   Views.swift       everything drawn over the game
   SimCard.swift, Scene.swift    the simulated card and its test picture
   Layout.swift      where cameras lie over the game (pure arithmetic)
+Sources/Cameras/  the camera helper, a process of its own (XPC)
 Sources/Mac, Sources/Pad        the window around it; Mac/Cameras.swift, Mac/MenuBar.swift
 tests/run.py      THE test command; budgets.json holds the limits
 tools/            build, install, release

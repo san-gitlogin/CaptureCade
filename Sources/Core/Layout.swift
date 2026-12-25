@@ -98,6 +98,41 @@ enum Layout {
     }
     return out }
 
+  /// Fixed places, like snapping windows: the game gets an area of its own and is never cut or covered.
+  enum Split: String, Codable, CaseIterable { case over, left, right, top, bottom, sides
+    var name: String { switch self { case .over: "Over the Game"; case .left: "Camera Left, Game Right"; case .right: "Game Left, Camera Right"; case .top: "Camera Above, Game Below"; case .bottom: "Game Above, Camera Below"; case .sides: "Cameras on Both Sides" } }
+    var level: Bool { self == .top || self == .bottom } }
+  struct Plan: Equatable { var game: CGRect, cells: [CGRect], bars: [CGRect] } // bars: the gaps that can be dragged
+  static let shares = 0.12...0.5, usualShare = 0.28
+
+  /// How large a camera's picture is when it fills a place without being squashed. What sticks out can be slid into view.
+  static func cover(_ b: CGSize, ratio: Double, zoom: Double = 1) -> CGSize { let w = max(b.width, b.height * ratio) * max(1, zoom); return CGSize(width: w, height: w / max(0.1, ratio)) }
+  /// Divides a window. `share` is what the cameras get. Several cameras share their side evenly. No camera: all of it is the game's.
+  static func plan(_ s: Split, cameras n: Int, share: Double, in b: CGRect) -> Plan {
+    guard s != .over, n > 0, b.width > 40, b.height > 40 else { return Plan(game: b, cells: [], bars: []) }
+    let gap = max(4, min(b.width, b.height) * 0.012), k = min(max(share.isFinite ? share : usualShare, shares.lowerBound), shares.upperBound), i = b.insetBy(dx: gap, dy: gap)
+    func stack(_ r: CGRect, _ n: Int, across: Bool) -> [CGRect] { let c = Double(n), w = across ? (r.width - gap * (c - 1)) / c : r.width, h = across ? r.height : (r.height - gap * (c - 1)) / c
+      return (0..<n).map { CGRect(x: r.minX + (across ? Double($0) * (w + gap) : 0), y: r.minY + (across ? 0 : Double($0) * (h + gap)), width: w, height: h) } }
+    let w = (i.width - gap) * k, h = (i.height - gap) * k
+    switch s {
+    case .left: return Plan(game: CGRect(x: i.minX + w + gap, y: i.minY, width: i.width - w - gap, height: i.height), cells: stack(CGRect(x: i.minX, y: i.minY, width: w, height: i.height), n, across: false), bars: [CGRect(x: i.minX + w, y: i.minY, width: gap, height: i.height)])
+    case .right: return Plan(game: CGRect(x: i.minX, y: i.minY, width: i.width - w - gap, height: i.height), cells: stack(CGRect(x: i.maxX - w, y: i.minY, width: w, height: i.height), n, across: false), bars: [CGRect(x: i.maxX - w - gap, y: i.minY, width: gap, height: i.height)])
+    case .top: return Plan(game: CGRect(x: i.minX, y: i.minY + h + gap, width: i.width, height: i.height - h - gap), cells: stack(CGRect(x: i.minX, y: i.minY, width: i.width, height: h), n, across: true), bars: [CGRect(x: i.minX, y: i.minY + h, width: i.width, height: gap)])
+    case .bottom: return Plan(game: CGRect(x: i.minX, y: i.minY, width: i.width, height: i.height - h - gap), cells: stack(CGRect(x: i.minX, y: i.maxY - h, width: i.width, height: h), n, across: true), bars: [CGRect(x: i.minX, y: i.maxY - h - gap, width: i.width, height: gap)])
+    case .sides:
+      if n == 1 { return plan(.left, cameras: 1, share: share, in: b) }
+      let e = (i.width - 2 * gap) * min(k, 0.4) / 2, l = stack(CGRect(x: i.minX, y: i.minY, width: e, height: i.height), (n + 1) / 2, across: false), r = stack(CGRect(x: i.maxX - e, y: i.minY, width: e, height: i.height), n / 2, across: false)
+      return Plan(game: CGRect(x: i.minX + e + gap, y: i.minY, width: i.width - 2 * e - 2 * gap, height: i.height), cells: (0..<n).map { $0 % 2 == 0 ? l[$0 / 2] : r[$0 / 2] }, bars: [CGRect(x: i.minX + e, y: i.minY, width: gap, height: i.height), CGRect(x: i.maxX - e - gap, y: i.minY, width: gap, height: i.height)])
+    case .over: return Plan(game: b, cells: [], bars: []) }
+  }
+  /// The share after the divider was dragged to a point.
+  static func share(_ s: Split, at q: CGPoint, in b: CGRect) -> Double {
+    let v: Double; switch s { case .left: v = (q.x - b.minX) / b.width; case .right: v = (b.maxX - q.x) / b.width; case .top: v = (q.y - b.minY) / b.height; case .bottom: v = (b.maxY - q.y) / b.height; case .sides: v = 2 * min(q.x - b.minX, b.maxX - q.x) / b.width; case .over: v = usualShare }
+    return min(max(v, shares.lowerBound), shares.upperBound) }
+  /// Which side a camera snaps to when it is let go here: only right at an edge, so that placing one near it stays easy.
+  static func edge(_ q: CGPoint, in b: CGRect, reach: Double = 16) -> Split? {
+    let d: [(Split, Double)] = [(.left, q.x - b.minX), (.right, b.maxX - q.x), (.top, q.y - b.minY), (.bottom, b.maxY - q.y)]; return d.min { $0.1 < $1.1 }.flatMap { $0.1 <= reach ? $0.0 : nil } }
+
   /// Where a window goes on another display: the same size if it fits, otherwise smaller in the same shape, in the middle.
   static func window(_ w: CGRect, on screen: CGRect) -> CGRect { let f = min(1, screen.width * 0.96 / max(1, w.width), screen.height * 0.96 / max(1, w.height)), s = CGSize(width: (w.width * f).rounded(), height: (w.height * f).rounded()); return CGRect(x: (screen.midX - s.width / 2).rounded(), y: (screen.midY - s.height / 2).rounded(), width: s.width, height: s.height) }
 

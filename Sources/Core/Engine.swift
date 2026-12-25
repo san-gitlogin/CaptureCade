@@ -127,8 +127,9 @@ final class Engine {
   }
 
   /// Fits a picture on the screen with black around it, enlarging with MetalFX when `best`.
-  func show(_ t: MTLTexture, on out: MTLTexture, in cb: MTLCommandBuffer, shape ratio: Double, best: Bool) {
-    let s = min(Double(out.width) / ratio, Double(out.height)), w = Int((s * ratio).rounded()), h = Int(s.rounded()); var src = t, sharp = w > t.width + 8
+  func show(_ t: MTLTexture, on out: MTLTexture, in cb: MTLCommandBuffer, shape ratio: Double, best: Bool, area: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1)) {
+    // `area` is the part of the window that belongs to the game when cameras have places beside it.
+    let aw = Double(out.width) * area.width, ah = Double(out.height) * area.height, s = min(aw / ratio, ah), w = Int((s * ratio).rounded()), h = Int(s.rounded()); var src = t, sharp = w > t.width + 8
     if best, w * 100 > t.width * 104, h >= t.height, MTLFXSpatialScalerDescriptor.supportsDevice(device) {
       if scaler?.outputWidth != w || scaler?.outputHeight != h || scaler?.inputWidth != t.width || scaler?.inputHeight != t.height || scaler?.colorTextureFormat != t.pixelFormat {
         let d = MTLFXSpatialScalerDescriptor(); d.inputWidth = t.width; d.inputHeight = t.height; d.outputWidth = w; d.outputHeight = h
@@ -138,7 +139,7 @@ final class Engine {
       if let scaler, let scaled { scaler.colorTexture = t; scaler.outputTexture = scaled; scaler.encode(commandBuffer: cb); src = scaled; sharp = false }
     } else if !best { scaler = nil; scaled = nil }
     struct Place { var x, y, w, h: Float; var sharp: UInt32, pad: UInt32 = 0 }
-    var k = Place(x: Float((out.width - w) / 2), y: Float((out.height - h) / 2), w: Float(w), h: Float(h), sharp: sharp ? 1 : 0)
+    var k = Place(x: Float(Int(Double(out.width) * area.minX + (aw - Double(w)) / 2)), y: Float(Int(Double(out.height) * area.minY + (ah - Double(h)) / 2)), w: Float(w), h: Float(h), sharp: sharp ? 1 : 0)
     let e = cb.makeComputeCommandEncoder()!; e.setBytes(&k, length: MemoryLayout<Place>.stride, index: 0); run(e, "show", [src, out], over: out); e.endEncoding()
   }
 }
