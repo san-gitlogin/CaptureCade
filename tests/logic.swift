@@ -78,6 +78,10 @@ func gliding() {
   for (screen, rate, stutter, delay) in [(120.0, 60.0, 1.0, 46.0), (120, 120, 0.3, 54), (60, 60, 0.3, 48)] { let g = glide(gta, truth: nil, fps: 30, screen: screen, rate: rate)
     check(g.stutter < stutter && g.delay < delay, String(format: "real GTA 6 at %.0f on a %.0f Hz screen: %.2f%% stutters, %.1f shown/s, delay %.0f ms", rate, screen, g.stutter, g.shown, g.delay)) }
   do { let g = glide(gta, truth: nil, fps: 30, screen: 120, rate: 60, lossy: true); check(g.stutter < 1 && g.delay < 46, String(format: "real GTA 6 while the app keeps missing refreshes: %.2f%% stutters, delay does not add up: %.0f ms", g.stutter, g.delay)) }
+  for rate in [60.0, 120] { // a heavy scene: about three times a second a picture takes 50 ms instead of 33
+    var out: [(Double, Bool)] = [], truth: [Double] = [], r = Rand(s: 3), left = 0, f = 0
+    for i in 0..<2400 { let t = Double(i) / 60 + 0.01 + abs(r.gauss()) * 0.0002; if left == 0 { left = r.next() < 0.11 ? 3 : 2; f += 1; truth.append(Double(i) / 60); out.append((t, false)) } else { out.append((t, true)) }; left -= 1 }
+    let g = glide(out, truth: truth, fps: 30, screen: 120, rate: rate); check(g.stutter < 1.5, String(format: "game that dips to 27 at %.0f: %.2f%% stutters, %.1f shown/s, delay %.0f ms", rate, g.stutter, g.shown, g.delay)) }
   for (fps, speed) in [(60, 60.83), (30, 60.83), (60, 60.0001), (30, 60.0001)] { let (f, truth) = card(fps, speed); for (screen, rate) in [(120.0, 60.0), (120, 120), (60, 60)] { let g = glide(f, truth: truth, fps: Double(fps), screen: screen, rate: rate)
     check(g.stutter < 0.45 && g.shown > rate * 0.985 && g.delay < (speed > 60.1 ? 50 : 40), String(format: "%d fps game, card at %.2f, shown at %.0f on %.0f Hz: %.2f%% stutters, %.1f shown/s, delay %.0f ms", fps, speed, rate, screen, g.stutter, g.shown, g.delay)) } }
   do { let (f, truth) = card(30, 60.0001), g = glide(f, truth: truth, fps: 30, screen: 120, rate: 0); check(g.stutter < 0.1 && abs(g.shown - 30) < 0.6, String(format: "no made pictures: %.1f shown/s, %.2f%% stutters, delay %.0f ms", g.shown, g.stutter, g.delay)) }
