@@ -11,7 +11,8 @@
 <p align="center">Connect a PS5, Xbox or Switch to your Mac with a USB capture card and play in a window or full screen.<br>
 30 fps games are shown at 60, and your cameras go right into the picture. No OBS or QuickTime needed.</p>
 
-<p align="center"><sub>Tested with GTA 6 on a PlayStation 5: 30 fps from the console, 59 to 60 on the Mac. The game runs on your console, not on the Mac.</sub></p>
+<p align="center"><b>GTA 6 is locked to 30 fps on every console. With CaptureCade you see it at 60, or up to 120 on a 120 Hz screen.</b><br>
+<sub>Tested on a PlayStation 5: 59 to 60 fps, no dropped frames. The game runs on your console; your Mac draws the extra frames.</sub></p>
 
 <p align="center"><a href="https://github.com/san-gitlogin/CaptureCade/releases/latest"><b>Download for Mac</b></a> · 1 MB · Apple silicon · macOS 14 or later · free for personal use</p>
 
@@ -43,7 +44,8 @@
 ## Why not OBS or QuickTime for a capture card?
 
 They show the picture as it arrives: 30 fps stays 30. CaptureCade is made for playing, and uses the GPU in your Mac to draw the missing frames.
-In GTA 6 that gave 59 to 60 fps with no dropped frames, for about 20 % of one processor core. [All numbers](docs/MEASURED.md)
+In GTA 6 that gave 59 to 60 fps with no dropped frames, for about 20 % of one processor core.
+Drawing a frame in between means waiting for the next one, so the picture is about 55 ms behind the console's signal. **Lowest delay** shortens that. [All numbers](docs/MEASURED.md)
 
 It is a native app in Swift and Metal: 1 MB, no driver, no account, no network.
 

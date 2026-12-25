@@ -10,7 +10,7 @@ this Mac. Other people's Macs will warn about it; giving the app to others prope
 
 Set these with the first publish; the README's title and first lines use the same words.
 
-- **Description:** Capture card app for Mac. Play PS5, Xbox or Switch at 60 fps through a USB capture card, with cameras for streaming. Native for Apple silicon.
-- **Topics:** capture-card, macos, apple-silicon, ps5, frame-interpolation, frame-generation, 60fps, hdmi-capture, uvc, usb-video, metal, swift, streaming, webcam-overlay, menubar-app, console-gaming, low-latency, obs-alternative
+- **Description:** Capture card app for Mac. Play PS5, Xbox or Switch at 60 fps through a USB capture card, 30 fps games like GTA 6 included. Native for Apple silicon.
+- **Topics:** capture-card, gta6, macos, apple-silicon, ps5, frame-interpolation, frame-generation, 60fps, hdmi-capture, uvc, usb-video, metal, swift, streaming, webcam-overlay, menubar-app, console-gaming, low-latency, obs-alternative
 - **Release title:** CaptureCade <version>: capture card app for Mac
 - **Social preview** (Settings, General): the banner as a 1280 x 640 picture, `docs/assets/social.png`.
