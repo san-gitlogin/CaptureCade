@@ -150,7 +150,7 @@ struct Panel: View {
       HStack { Text("Cameras").font(.system(size: 13, weight: .semibold)); Spacer(minLength: 12)
         if cameras.looks.count > 1 { Small("rectangle.3.group", "Arrange") { pop(cameras.menu()) } }
         Small("plus", "Add camera", off: cameras.looks.count >= Layout.most) { cameras.refresh(); pop(cameras.addMenu()) } }.frame(height: Room.row + 2)
-      if cameras.looks.isEmpty { Text("Put yourself in the picture. Your game stays exactly as fast.").font(.system(size: 12)).foregroundStyle(.secondary).lineSpacing(2).fixedSize(horizontal: false, vertical: true).padding(.bottom, 11) }
+      if cameras.looks.isEmpty { Text("Put yourself in the picture. Click + to add a camera.").font(.system(size: 12)).foregroundStyle(.secondary).lineSpacing(2).fixedSize(horizontal: false, vertical: true).padding(.bottom, 11) }
       ForEach(cameras.looks.reversed()) { c in rule; HStack(spacing: 6) {
         VStack(alignment: .leading, spacing: 2) { Text(c.name).font(.system(size: 13)).lineLimit(1).truncationMode(.middle); let s = c.hidden || !cameras.shown ? Cameras.State.off : cameras.states[c.id] ?? .starting; Text(s == .on && c.apart ? "In its own window" : s.word).font(.system(size: 11)).foregroundStyle(s == .gone || s == .trouble || s == .denied ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary)).lineLimit(1) }
         Spacer(minLength: 8)

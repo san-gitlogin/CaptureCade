@@ -225,7 +225,7 @@ The delay limits in `budgets.json` rose with D-19, which trades about 15 ms for 
 Most people with a capture card stream, and want themselves in the picture. OBS mixes every source into one picture for every frame.
 Here each camera is a layer of its own that the system draws (`AVCaptureVideoPreviewLayer`): not one picture of a camera passes
 through our code, and the game's way to the screen knows nothing of them. **Measured** on the running GTA 6, three cameras on and off
-in turns: 59.9 shown, 0 dropped, 0.7 % uneven, both ways.
+in turns: 59.9 shown, 0 dropped, 0.7 % uneven, both ways. At 120, simulated, one run each: 115.7 against 119.7 shown, 1.1 against 0.2 % uneven.
 From OBS: sources one can hide and lock, an order, snapping with a key to switch it off, and precise places. Left out: scenes, a mixer.
 Places are parts of the picture, so one layout serves every window size. A camera cannot leave the picture and get lost.
 Hidden means off. 720p is asked for: a camera in a corner needs no more. Its device is not locked, so other apps can use it as well.
