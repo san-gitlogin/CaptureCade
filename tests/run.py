@@ -69,6 +69,9 @@ def static():
     old = [str(p.relative_to(ROOT)) for p, t in text.items() if ("Sources" in p.parts or "tools" in p.parts or p.name in {"README.md", "AGENTS.md"}) and re.search(r"Silicon ?Capture(?! Development|[)]?[.]app.*before 0[.]4)", t)]
     note("static", "the old name is gone, the permission identity is not", not old and "<string>local.siliconcapture</string>" in text[ROOT / "tools" / "build.sh"], ", ".join(old))
     calls = [p.name for p, t in text.items() if "Sources" in p.parts and re.search(r"URLSession|NWConnection|CFSocket|import Network\b", t)]
+    faces = [p.name for p, t in text.items() if "tests" in p.parts and re.search(r"LiveFeed\(|builtInWide|--live-camera\W+(?!\W*r\[)", t) and p.name != "run.py"]
+    kinds = text[ROOT / "Sources" / "Mac" / "Cameras.swift"]; note("static", "built-in, iPhone and plugged-in cameras are all looked for", all(k in kinds for k in (".builtInWideAngleCamera", ".continuityCamera", ".external")) and "NSCameraUseContinuityCameraDeviceType" in text[ROOT / "tools" / "build.sh"])
+    note("static", "no test ever opens a person's own camera", not faces, ", ".join(faces))
     note("static", "the app never talks to the network", not calls, ", ".join(calls))
     device = [p.name for p, t in text.items() if "Sources" in p.parts and "AudioObjectSetPropertyData" in t]
     note("static", "the app never changes system sound settings", not device, ", ".join(device))
@@ -87,14 +90,14 @@ def tool(tier, sources):
     if not re.search(r"^(LOGIC|PIXELS) (PASS|FAIL)", r.stdout, re.M): note(tier, "ran to the end", False, (r.stderr or f"exit {r.returncode}")[-300:])
 
 
-def logic(): tool("logic", ["Cards", "Pacer", "Governor", "Health"])
+def logic(): tool("logic", ["Cards", "Pacer", "Governor", "Health", "Layout"])
 def pixels(): tool("pixels", ["Engine", "Scene"])
 
 
 def face():
     """The menu bar icon and its panel, drawn into build/face in every state without showing a window. Look at the pictures too."""
     obj = BUILD / "face.native.o"; sh(["clang", "-O2", "-target", "arm64-apple-macos14.0", "-c", CORE / "Native.c", "-o", obj])
-    r = sh(["swiftc", "-swift-version", "5", "-target", "arm64-apple-macos14.0", "-parse-as-library", "-import-objc-header", CORE / "Native.h", *sorted(CORE.glob("*.swift")), ROOT / "Sources" / "Mac" / "MenuBar.swift", ROOT / "tests" / "face.swift", obj, "-o", BUILD / "facetool"])
+    r = sh(["swiftc", "-swift-version", "5", "-target", "arm64-apple-macos14.0", "-parse-as-library", "-import-objc-header", CORE / "Native.h", *sorted(CORE.glob("*.swift")), ROOT / "Sources" / "Mac" / "MenuBar.swift", ROOT / "Sources" / "Mac" / "Cameras.swift", ROOT / "tests" / "face.swift", obj, "-o", BUILD / "facetool"])
     if r.returncode: note("face", "compiles", False, "\n".join(l for l in r.stderr.splitlines() if "error" in l)[:600]); return
     r = sh([BUILD / "facetool", BUILD / "face"])
     for line in r.stdout.splitlines():
@@ -129,6 +132,7 @@ STORIES = [
     ("the sound device appears after the picture", "--sim latesound", 7, lambda r: r["phase"] == "playing" and r["heard"] and r["soundGaps"] == 0 and r["shown"] > 57),
     ("card pauses 60 ms again and again: delay does not build up", "--sim ps5 --stalls", 9, lambda r: r["phase"] == "playing" and r["wait95"] < 12 and r["shown"] > 45),
     ("with its menu bar icon and panel open the game stays as smooth", "--sim ps5 --menubar --panel", 9, lambda r: r["panel"] == "opened, lit good, 60 FPS, closed" and r["shown"] > 57 and r["dropped"] < 1),
+    ("three cameras over the game: all run and it stays as smooth", "--sim ps5 --cameras 3", 8, lambda r: r["cameras"] == "3 over, 3 on" and r["shown"] > 57 and r["dropped"] < 1 and r["filled"] > 27),
     ("every button and key does its job when pressed", "--sim usb2 --press", 9, lambda r: r["pressed"] == "full, mute, sound on, motion off, motion 60, motion most, options, key m, key i, key 1, close"),
     ("window dragged through sixty sizes", "--sim ps5 --resize", 9, lambda r: r["phase"] == "playing" and r["shown"] > 45),
 ] + [(f"broken frames and odd sound, kind {k}", f"--sim ps5 --strange {k}", 6, lambda r: r["phase"] == "playing" and r["shown"] > 20) for k in range(7)]
@@ -240,6 +244,8 @@ def card():
         else: note("card", "disconnected while playing: picture and sound return alone", p.get("phase") == "playing" and bool(p.get("sound")) and p.get("heard") == r["heard"], f"{p.get('phase')}, longest wait {p.get('arrivalMax', 0) / 1000:.1f} s, sound {p.get('sound') or 'none'}")
         first = pool.submit(run, 7); time.sleep(2.5); second = run(16) or {}; first = first.result() or {}
         note("card", "another app holds the card: says so, then plays alone", bool(second.get("sawBusy")) and second["phase"] == "playing" and first.get("dropped") == 0, f"said so: {second.get('sawBusy')}, then {second.get('phase')}")
+    c = run(9, "--sim", "ps5", "--live-camera", r["card"]) or {}
+    note("card", "a real device as a camera over a simulated game", c.get("cameras") == "1 over, 1 on" and c.get("dropped") == 0, f"{c.get('cameras')}, game {c.get('shown', 0):.0f} shown")
     if r["brightest"] < 27: note("card", "a game on the screen", None, "the card sends black: no console connected, or HDCP is on")
     else: note("card", "a game on the screen", r["shown"] > 55, f"{r['new']:.0f} new a second, {r['shown']:.0f} shown, {r['delay50']:.0f} ms")
 

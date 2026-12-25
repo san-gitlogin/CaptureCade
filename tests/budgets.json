@@ -187,6 +187,28 @@
      8
     ]
    }
+  },
+  "three cameras over 120 pictures a second": {
+   "args": "--sim ps5 --game 60 --fill 2 --cameras 3",
+   "seconds": 10,
+   "budget": {
+    "shown": [
+     ">",
+     114
+    ],
+    "dropped": [
+     "<",
+     1
+    ],
+    "uneven": [
+     "<",
+     2
+    ],
+    "mem": [
+     "<",
+     420
+    ]
+   }
   }
  },
  "race": {

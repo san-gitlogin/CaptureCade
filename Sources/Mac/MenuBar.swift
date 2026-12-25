@@ -74,81 +74,110 @@ enum Backdrop {
 /// What the panel can ask the window to do.
 struct Deeds { var show: () -> Void = {}, full: () -> Void = {}, settings: () -> Void = {}, log: () -> Void = {}, quit: () -> Void = {} }
 
+/// Every distance in the panel comes from here, so that all of it breathes alike.
+private enum Room { static let edge = 20.0, group = 16.0, inner = 14.0, row = 34.0, round = 14.0 }
+private extension View { func group() -> some View { background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: Room.round, style: .continuous)) } }
+
 struct Panel: View {
-  static let width = 316.0
-  @ObservedObject var model: Model; @ObservedObject var pulse: Pulse
+  static let width = 348.0
+  @ObservedObject var model: Model; @ObservedObject var pulse: Pulse; @ObservedObject var cameras: Cameras
   @AppStorage("menuBarRate") var showRate = true
-  var screenRate: Int, deeds: Deeds
+  var screenRate: Int, deeds: Deeds, tallest = Double.infinity
   private var playing: Bool { model.phase == .playing }
-  var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
+  var body: some View { ViewThatFits(in: .vertical) { all; ScrollView(.vertical) { all }.scrollIndicators(.automatic) }.frame(width: Panel.width).frame(maxHeight: tallest) } // a small screen scrolls, nothing is cut off
+  private var all: some View {
+    VStack(alignment: .leading, spacing: Room.group) {
       head
       if playing { figures }
       if !pulse.health.text.isEmpty { advice }
-      if !pulse.health.note.isEmpty { Label(pulse.health.note, systemImage: pulse.health.noteIcon).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+      if !pulse.health.note.isEmpty { note }
       deedsRow
       if playing { settings }
-      Divider().opacity(0.6)
+      cameraList
       foot
-    }.padding(16).frame(width: Panel.width)
+    }.padding(Room.edge).frame(width: Panel.width).fixedSize(horizontal: false, vertical: true)
   }
   private var head: some View {
-    HStack(spacing: 10) {
-      LampView(light: pulse.health.light).frame(width: 26, height: 26).accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: 1) {
-        Text(pulse.health.title).font(.system(size: 14, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
-        if let c = model.card, let m = model.mode { Text("\(c.name) · \(m.sizeName) at \(Int(m.rate.rounded()))").font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1) }
+    HStack(spacing: 12) {
+      LampView(light: pulse.health.light).frame(width: 30, height: 30).accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 3) {
+        Text(pulse.health.title).font(.system(size: 15, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+        if let c = model.card, let m = model.mode { Text("\(c.name)  ·  \(m.sizeName) at \(Int(m.rate.rounded()))").font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1) }
       }; Spacer(minLength: 0) }.accessibilityElement(children: .combine)
   }
   private var figures: some View {
-    VStack(spacing: 8) {
-      HStack(alignment: .firstTextBaseline, spacing: 4) {
-        Text(pulse.rate.map(String.init) ?? "–").font(.system(size: 34, weight: .semibold, design: .rounded)).monospacedDigit(); Text("FPS").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-        Spacer(); figure("Picture delay", pulse.now.delay); figure("Sound delay", pulse.now.sound) }
-      Trend(past: pulse.past, colour: Color(nsColor: pulse.health.smooth ? .systemGreen : .systemOrange)).frame(height: 30).accessibilityLabel("Pictures a second over the last minute")
-    }.padding(12).background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+    VStack(spacing: 14) {
+      HStack(alignment: .firstTextBaseline, spacing: 5) {
+        Text(pulse.rate.map(String.init) ?? "–").font(.system(size: 38, weight: .semibold, design: .rounded)).monospacedDigit(); Text("FPS").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+        Spacer(minLength: 12); figure("Picture delay", pulse.now.delay); figure("Sound delay", pulse.now.sound).padding(.leading, 14) }
+      Trend(past: pulse.past, colour: Color(nsColor: pulse.health.smooth ? .systemGreen : .systemOrange)).frame(height: 36).accessibilityLabel("Pictures a second over the last minute")
+    }.padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 16).group()
   }
   private func figure(_ n: String, _ ms: Double) -> some View {
-    VStack(alignment: .trailing, spacing: 1) { Text(ms < 1 ? "–" : "\(Int(ms.rounded())) ms").font(.system(size: 13, weight: .semibold)).monospacedDigit(); Text(n).font(.system(size: 10)).foregroundStyle(.secondary) }.frame(minWidth: 70, alignment: .trailing) }
+    VStack(alignment: .trailing, spacing: 3) { Text(ms < 1 ? "–" : "\(Int(ms.rounded())) ms").font(.system(size: 14, weight: .semibold)).monospacedDigit(); Text(n).font(.system(size: 11)).foregroundStyle(.secondary) }.fixedSize() }
+  private var note: some View { HStack(alignment: .firstTextBaseline, spacing: 10) { Image(systemName: pulse.health.noteIcon).font(.system(size: 13)); Text(pulse.health.note).font(.system(size: 12)).lineSpacing(2).fixedSize(horizontal: false, vertical: true) }.foregroundStyle(.secondary).padding(.horizontal, 4) }
   private var advice: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      Text(pulse.health.text).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+    VStack(alignment: .leading, spacing: 14) {
+      Text(pulse.health.text).font(.system(size: 13)).lineSpacing(3).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
       if let a = pulse.health.action { switch a {
-        case .settings: Button("Open System Settings", action: deeds.settings).buttonStyle(.borderedProminent)
-        case .reconnect: Button("Reconnect the card") { model.reconnect() }.buttonStyle(.borderedProminent)
-        case .useCard: if case .ask(let c) = model.phase { Button("Use “\(c.name)”") { model.open(c) }.buttonStyle(.borderedProminent) } } }
-    }.font(.system(size: 12)).padding(12).frame(maxWidth: .infinity, alignment: .leading).background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+        case .settings: remedy("Open System Settings", deeds.settings)
+        case .reconnect: remedy("Reconnect the card") { model.reconnect() }
+        case .useCard: if case .ask(let c) = model.phase { remedy("Use “\(c.name)”") { model.open(c) } } } }
+    }.padding(16).frame(maxWidth: .infinity, alignment: .leading).group()
   }
+  private func remedy(_ t: String, _ a: @escaping () -> Void) -> some View { Button(action: a) { Text(t).font(.system(size: 13, weight: .medium)).lineLimit(1).truncationMode(.middle).padding(.horizontal, 6).frame(height: 24) }.buttonStyle(.borderedProminent).controlSize(.large) }
   private var deedsRow: some View {
-    HStack(spacing: 8) {
-      Tile("macwindow", playing ? "Show game" : "Show window", action: deeds.show)
-      Tile("arrow.up.left.and.arrow.down.right", "Full screen", off: !playing, action: deeds.full)
-      Tile(model.muted ? "speaker.slash.fill" : "speaker.wave.2.fill", model.muted ? "Sound on" : "Mute", on: model.muted, off: !playing) { model.muted.toggle() }
-      Tile("arrow.clockwise", model.card == nil ? "Look again" : "Reconnect", off: model.phase == .starting) { model.reconnect() } }
+    HStack(spacing: 10) {
+      Deed("macwindow", playing ? "Show game" : "Window", action: deeds.show)
+      Deed("arrow.up.left.and.arrow.down.right", "Full screen", off: !playing, action: deeds.full)
+      Deed(model.muted ? "speaker.slash.fill" : "speaker.wave.2.fill", model.muted ? "Sound on" : "Mute", on: model.muted, off: !playing) { model.muted.toggle() }
+      Deed("arrow.clockwise", model.card == nil ? "Look again" : "Reconnect", off: model.phase == .starting) { model.reconnect() } }
   }
   private var settings: some View {
-    VStack(spacing: 9) {
-      HStack { Image(systemName: "speaker.fill").foregroundStyle(.secondary); Slider(value: $model.volume).controlSize(.small).accessibilityLabel("Volume"); Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary) }.font(.system(size: 11))
-      HStack { Text("Smooth motion"); Spacer()
-        Picker("Smooth motion", selection: $model.fill) { Text("Off").tag(Model.Fill.off); Text("60").tag(Model.Fill.sixty); if screenRate > 70 { Text("\(screenRate)").tag(Model.Fill.most) } }.pickerStyle(.segmented).labelsHidden().fixedSize() }
-      line("Lowest delay", $model.lowDelay).help("Quicker, but with more small stutters")
+    VStack(spacing: 0) {
+      HStack(spacing: 10) { Image(systemName: "speaker.fill").foregroundStyle(.secondary); Slider(value: $model.volume).controlSize(.small).accessibilityLabel("Volume"); Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary) }.font(.system(size: 12)).frame(height: Room.row); rule
+      HStack { Text("Smooth motion"); Spacer(minLength: 12)
+        Picker("Smooth motion", selection: $model.fill) { Text("Off").tag(Model.Fill.off); Text("60").tag(Model.Fill.sixty); if screenRate > 70 { Text("\(screenRate)").tag(Model.Fill.most) } }.pickerStyle(.segmented).labelsHidden().fixedSize() }.frame(height: Room.row + 4); rule
+      line("Lowest delay", $model.lowDelay).help("Quicker, but with more small stutters"); rule
       line("FPS in the menu bar", $showRate)
-    }.font(.system(size: 12))
+    }.font(.system(size: 13)).padding(.horizontal, Room.inner).padding(.vertical, 5).group()
   }
-  private func line(_ t: String, _ b: Binding<Bool>) -> some View { HStack { Text(t); Spacer(); Toggle(t, isOn: b).toggleStyle(.switch).controlSize(.mini).labelsHidden() } }
-  private var foot: some View { HStack { Button("Show log", action: deeds.log); Spacer(); Button("Quit CaptureCade", action: deeds.quit) }.buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(.secondary) }
+  private var rule: some View { Divider().opacity(0.5) }
+  private func line(_ t: String, _ b: Binding<Bool>) -> some View { HStack { Text(t); Spacer(minLength: 12); Toggle(t, isOn: b).toggleStyle(.switch).controlSize(.mini).labelsHidden() }.frame(height: Room.row) }
+  /// The front camera is on top of the list, as it is on the picture.
+  private var cameraList: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      HStack { Text("Cameras").font(.system(size: 13, weight: .semibold)); Spacer(minLength: 12)
+        if cameras.looks.count > 1 { Small("rectangle.3.group", "Arrange") { pop(cameras.menu()) } }
+        Small("plus", "Add camera", off: cameras.looks.count >= Layout.most) { cameras.refresh(); pop(cameras.addMenu()) } }.frame(height: Room.row + 2)
+      if cameras.looks.isEmpty { Text("Put yourself in the picture. Your game stays exactly as fast.").font(.system(size: 12)).foregroundStyle(.secondary).lineSpacing(2).fixedSize(horizontal: false, vertical: true).padding(.bottom, 11) }
+      ForEach(cameras.looks.reversed()) { c in rule; HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 2) { Text(c.name).font(.system(size: 13)).lineLimit(1).truncationMode(.middle); let s = c.hidden || !cameras.shown ? Cameras.State.off : cameras.states[c.id] ?? .starting; Text(s == .on && c.apart ? "In its own window" : s.word).font(.system(size: 11)).foregroundStyle(s == .gone || s == .trouble || s == .denied ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary)).lineLimit(1) }
+        Spacer(minLength: 8)
+        Small(c.hidden ? "eye.slash" : "eye", c.hidden ? "Show" : "Hide", dim: c.hidden) { cameras.edit(c.id) { $0.hidden.toggle() } }
+        Small(c.locked ? "lock.fill" : "lock.open", c.locked ? "Unlock" : "Lock in place", dim: !c.locked) { cameras.edit(c.id) { $0.locked.toggle() } }
+        Small("ellipsis", "Options for \(c.name)") { pop(cameras.menu(for: c.id)) } }.frame(height: 46) }
+    }.padding(.horizontal, Room.inner).padding(.vertical, 5).group()
+  }
+  private func pop(_ m: NSMenu) { if let e = NSApp.currentEvent, let v = e.window?.contentView { NSMenu.popUpContextMenu(m, with: e, for: v) } }
+  private var foot: some View { HStack { Button("Show log", action: deeds.log); Spacer(); Button("Quit CaptureCade", action: deeds.quit) }.buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(.secondary).padding(.horizontal, 4) }
 }
+
+/// A small round button with room around its sign.
+private struct Small: View { var icon: String, name: String, dim: Bool, off: Bool, action: () -> Void; @State private var over = false
+  init(_ i: String, _ n: String, dim: Bool = false, off: Bool = false, action: @escaping () -> Void) { icon = i; name = n; self.dim = dim; self.off = off; self.action = action }
+  var body: some View { Button(action: action) { Image(systemName: icon).font(.system(size: 12, weight: .medium)).frame(width: 28, height: 28).background(.primary.opacity(over && !off ? 0.12 : 0), in: Circle()).contentShape(Circle()) }.buttonStyle(.plain).foregroundStyle(dim ? .secondary : .primary).disabled(off).opacity(off ? 0.35 : 1).onHover { over = $0 }.help(name).accessibilityLabel(name) } }
 
 private struct LampView: NSViewRepresentable { var light: Health.Light
   func makeNSView(context: Context) -> Lamp { let l = Lamp(); l.light = light; return l }
   func updateNSView(_ v: Lamp, context: Context) { v.light = light } }
 
-private struct Tile: View {
+private struct Deed: View {
   var icon: String, name: String, on: Bool, off: Bool, action: () -> Void; @State private var over = false
   init(_ i: String, _ n: String, on: Bool = false, off: Bool = false, action: @escaping () -> Void) { icon = i; name = n; self.on = on; self.off = off; self.action = action }
   var body: some View {
-    Button(action: action) { VStack(spacing: 5) { Image(systemName: icon).font(.system(size: 15, weight: .medium)).frame(height: 18); Text(name).font(.system(size: 10, weight: .medium)).lineLimit(1).minimumScaleFactor(0.9) }
-      .frame(maxWidth: .infinity).frame(height: 52).background(on ? AnyShapeStyle(Color.accentColor.opacity(0.28)) : AnyShapeStyle(.primary.opacity(over && !off ? 0.13 : 0.06)), in: RoundedRectangle(cornerRadius: 12)).contentShape(RoundedRectangle(cornerRadius: 12)) }
+    Button(action: action) { VStack(spacing: 8) { Image(systemName: icon).font(.system(size: 17, weight: .medium)).frame(height: 20); Text(name).font(.system(size: 11, weight: .medium)).lineLimit(1).minimumScaleFactor(0.85) }
+      .padding(.horizontal, 5).frame(maxWidth: .infinity).frame(height: 66).background(on ? AnyShapeStyle(Color.accentColor.opacity(0.28)) : AnyShapeStyle(.primary.opacity(over && !off ? 0.13 : 0.055)), in: RoundedRectangle(cornerRadius: Room.round, style: .continuous)).contentShape(RoundedRectangle(cornerRadius: Room.round)) }
       .buttonStyle(.plain).disabled(off).opacity(off ? 0.4 : 1).onHover { over = $0 }.accessibilityLabel(name)
   }
 }
@@ -166,12 +195,12 @@ private struct Trend: View { var past: [Int], colour: Color
 
 /// The icon in the menu bar and the panel under it.
 final class MenuBar: NSObject, NSWindowDelegate {
-  private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength), lamp = Lamp(frame: Glyph.lamp), model: Model, deeds: Deeds, screenRate: () -> Int
+  private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength), lamp = Lamp(frame: Glyph.lamp), model: Model, cameras: Cameras, deeds: Deeds, screenRate: () -> Int
   private var bag = Set<AnyCancellable>(); private(set) var panel: NSPanel?; private var closedAt = 0.0, growing: AnyCancellable?
   final class Sheet: NSPanel { override var canBecomeKey: Bool { true }; override func cancelOperation(_ s: Any?) { close() } }
 
-  init(model: Model, deeds: Deeds, screenRate: @escaping () -> Int) {
-    self.model = model; self.deeds = deeds; self.screenRate = screenRate; super.init(); item.autosaveName = "status"
+  init(model: Model, cameras: Cameras, deeds: Deeds, screenRate: @escaping () -> Int) {
+    self.model = model; self.cameras = cameras; self.deeds = deeds; self.screenRate = screenRate; super.init(); item.autosaveName = "status"
     guard let b = item.button else { return }
     b.image = Glyph.image; b.imagePosition = .imageLeading; b.target = self; b.action = #selector(press); b.sendAction(on: [.leftMouseUp, .rightMouseUp]) // on release: a menu opened on the way down swallows the release, and the next click with it
     b.addSubview(lamp)
@@ -197,7 +226,7 @@ final class MenuBar: NSObject, NSWindowDelegate {
   private func quickMenu() {
     let m = NSMenu(); func add(_ t: String, _ a: Selector, _ on: Bool = true, tick: Bool = false) { let i = m.addItem(withTitle: t, action: a, keyEquivalent: ""); i.target = self; i.isEnabled = on; i.state = tick ? .on : .off }
     m.autoenablesItems = false; let playing = model.phase == .playing; m.addItem(withTitle: model.pulse.health.title, action: nil, keyEquivalent: "").isEnabled = false; m.addItem(.separator())
-    add(playing ? "Show Game" : "Show Window", #selector(show)); add("Full Screen", #selector(full), playing); add("Mute", #selector(mute), playing, tick: model.muted); add(model.card == nil ? "Look Again" : "Reconnect Card", #selector(again)); m.addItem(.separator()); add("Quit CaptureCade", #selector(quit))
+    add(playing ? "Show Game" : "Show Window", #selector(show)); add("Full Screen", #selector(full), playing); add("Mute", #selector(mute), playing, tick: model.muted); let k = m.addItem(withTitle: "Cameras", action: nil, keyEquivalent: ""); k.submenu = cameras.menu(); add(model.card == nil ? "Look Again" : "Reconnect Card", #selector(again)); m.addItem(.separator()); add("Quit CaptureCade", #selector(quit))
     item.menu = m; item.button?.performClick(nil); item.menu = nil // the system places it
   }
   @objc private func show() { deeds.show() }; @objc private func full() { deeds.full() }; @objc private func mute() { model.muted.toggle() }; @objc private func again() { model.reconnect() }; @objc private func quit() { deeds.quit() }
@@ -211,10 +240,10 @@ final class MenuBar: NSObject, NSWindowDelegate {
   func open() {
     guard panel == nil, let b = item.button, let w = b.window else { return }
     var d = deeds; let mine = deeds; d.show = { [weak self] in self?.close(); mine.show() }; d.full = { [weak self] in self?.close(); mine.full() }; d.settings = { [weak self] in self?.close(); mine.settings() }; d.log = { [weak self] in self?.close(); mine.log() }
-    let (p, host) = MenuBar.sheet(Panel(model: model, pulse: model.pulse, screenRate: screenRate(), deeds: d)); p.delegate = self; panel = p
+    let (p, host) = MenuBar.sheet(Panel(model: model, pulse: model.pulse, cameras: cameras, screenRate: screenRate(), deeds: d, tallest: (w.screen?.visibleFrame.height ?? 800) - 16)); p.delegate = self; panel = p
     let at = w.convertToScreen(b.convert(b.bounds, to: nil)), s = w.screen?.visibleFrame ?? at
     func fit() { let n = host.fittingSize, x = min(max(at.midX - n.width / 2, s.minX + 8), s.maxX - n.width - 8); p.setFrame(NSRect(x: x, y: at.minY - n.height - 6, width: n.width, height: n.height), display: true); p.invalidateShadow() }
-    fit(); growing = model.pulse.$health.removeDuplicates().dropFirst().map { _ in }.merge(with: model.$phase.removeDuplicates().dropFirst().map { _ in }).receive(on: RunLoop.main).sink { [weak p] _ in DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { if p?.isVisible == true { fit() } } }
+    fit(); growing = model.pulse.$health.removeDuplicates().dropFirst().map { _ in }.merge(with: model.$phase.removeDuplicates().dropFirst().map { _ in }).merge(with: cameras.$looks.map(\.count).removeDuplicates().dropFirst().map { _ in }).receive(on: RunLoop.main).sink { [weak p] _ in DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { if p?.isVisible == true { fit() } } }
     b.highlight(true); p.makeKeyAndOrderFront(nil)
   }
   func close() { panel?.close() }

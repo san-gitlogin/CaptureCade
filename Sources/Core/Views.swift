@@ -3,7 +3,7 @@ import SwiftUI
 /// Everything that is ever drawn over the game. While you play, that is nothing at all.
 struct Overlay: View {
   @ObservedObject var model: Model
-  var controls: Bool, screenRate: Int, fullScreen: () -> Void, openSettings: () -> Void
+  var controls: Bool, screenRate: Int, fullScreen: () -> Void, openSettings: () -> Void, cameras: (() -> Void)? = nil
   var body: some View {
     ZStack {
       if model.phase != .playing { Status(model: model, openSettings: openSettings).transition(.opacity) }
@@ -11,7 +11,7 @@ struct Overlay: View {
         if let h = model.hint, model.phase == .playing { HintView(hint: h, close: model.dismissHint).touchable("hint").padding(.top, 40).transition(.move(edge: .top).combined(with: .opacity)) }
         if model.showDetails, model.phase == .playing { HStack { Text(model.details).font(.system(size: 11, design: .monospaced)).foregroundStyle(.white).padding(10).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 8)); Spacer() }.padding(.leading, 16).padding(.top, model.hint == nil ? 40 : 10) }
         Spacer()
-        if controls, model.phase == .playing { Controls(model: model, screenRate: screenRate, fullScreen: fullScreen).touchable("controls").padding(.horizontal, 16).padding(.bottom, 20).transition(.opacity) }
+        if controls, model.phase == .playing { Controls(model: model, screenRate: screenRate, fullScreen: fullScreen, cameras: cameras).touchable("controls").padding(.horizontal, 16).padding(.bottom, 20).transition(.opacity) }
       }
     }
     .animation(.easeOut(duration: 0.18), value: controls).animation(.easeOut(duration: 0.25), value: model.phase).animation(.easeOut(duration: 0.25), value: model.hint)
@@ -96,7 +96,7 @@ private struct HintView: View {
 }
 
 private struct Controls: View {
-  @ObservedObject var model: Model; var screenRate: Int, fullScreen: () -> Void
+  @ObservedObject var model: Model; var screenRate: Int, fullScreen: () -> Void, cameras: (() -> Void)?
   var body: some View {
     HStack(spacing: 0) {
       VStack(alignment: .leading, spacing: 2) {
@@ -109,6 +109,7 @@ private struct Controls: View {
       Tool(model.muted || model.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill", model.muted ? "Sound on" : "Mute") { model.muted.toggle() }
       Slider(value: Binding(get: { model.muted ? 0 : model.volume }, set: { model.volume = $0; if model.muted { model.muted = false } })).frame(width: 104).controlSize(.small).tint(.white).accessibilityLabel("Volume")
       Rectangle().fill(.white.opacity(0.14)).frame(width: 1, height: 22).padding(.leading, 14).padding(.trailing, 4)
+      if let cameras { Tool("person.crop.square", "Cameras", cameras) }
       Menu { MoreMenu(model: model) } label: { Image(systemName: "slider.horizontal.3").font(.system(size: 15, weight: .medium)).frame(width: 40, height: 44).contentShape(Rectangle()) }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().help("Picture and sound options").accessibilityLabel("Options").touchable("Options")
       Tool("arrow.up.left.and.arrow.down.right", "Full screen", fullScreen).padding(.trailing, 6)
     }

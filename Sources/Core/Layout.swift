@@ -1,0 +1,107 @@
+import CoreGraphics
+import Foundation
+
+/// One of the streamer's own cameras, laid over the game. All places and sizes are parts of the game picture, never points,
+/// so a layout looks the same in a small window, in full screen and on another display.
+struct CameraLook: Codable, Equatable, Identifiable {
+  enum Shape: String, Codable, CaseIterable { case wide, square, tall, circle
+    var ratio: Double { switch self { case .wide: 16.0 / 9; case .square, .circle: 1; case .tall: 3.0 / 4 } }
+    var name: String { switch self { case .wide: "Wide"; case .square: "Square"; case .tall: "Upright"; case .circle: "Circle" } } }
+  enum Edge: String, Codable, CaseIterable { case none, white, black, amber; var name: String { self == .none ? "No Frame" : rawValue.capitalized } }
+  private(set) var id: String; var name: String
+  /// The middle, from the top left.
+  var x = 0.5, y = 0.5, width = 0.24
+  var shape = Shape.wide, edge = Edge.none, corner = 0.12, opacity = 1.0, mirror = false, shadow = true // not mirrored: a stream's viewers would read everything backwards
+  /// Closer than the camera's own picture, and where to look then: -1 to 1 each way.
+  var zoom = 1.0, panX = 0.0, panY = 0.0
+  /// Hidden is off: the camera stops, and so does its light.
+  var hidden = false, locked = false, apart = false
+  init(id: String, name: String) { self.id = id; self.name = name }
+
+  // Settings written by an older or newer version still open: what is missing keeps its default.
+  init(from d: Decoder) throws {
+    let c = try d.container(keyedBy: CodingKeys.self); id = try c.decode(String.self, forKey: .id); name = try c.decode(String.self, forKey: .name)
+    func v<T: Decodable>(_ k: CodingKeys, _ or: T) -> T { (try? c.decodeIfPresent(T.self, forKey: k)) ?? or }
+    x = v(.x, 0.5); y = v(.y, 0.5); width = v(.width, 0.24); shape = v(.shape, .wide); edge = v(.edge, .none); corner = v(.corner, 0.12); opacity = v(.opacity, 1); mirror = v(.mirror, false); shadow = v(.shadow, true)
+    zoom = v(.zoom, 1); panX = v(.panX, 0); panY = v(.panY, 0); hidden = v(.hidden, false); locked = v(.locked, false); apart = v(.apart, false); self = Layout.kept(self)
+  }
+}
+
+enum Layout {
+  static let least = 0.06, margin = 0.02, most = 4
+  enum Spot: Int, CaseIterable { case topLeft, top, topRight, left, middle, right, bottomLeft, bottom, bottomRight
+    var name: String { ["Top Left", "Top", "Top Right", "Left", "Middle", "Right", "Bottom Left", "Bottom", "Bottom Right"][rawValue] } }
+  enum Handle: CaseIterable { case topLeft, topRight, bottomLeft, bottomRight }
+  enum Style: String, CaseIterable { case corners, row, column, whole
+    var name: String { switch self { case .corners: "In the Corners"; case .row: "Row Along the Bottom"; case .column: "Column on the Right"; case .whole: "First Camera Over the Whole Picture" } } }
+  /// A line to draw while something snaps to it: upright at x, or level at y.
+  struct Guide: Equatable { var upright: Bool, at: Double }
+
+  /// The game's picture inside a window, without its black bars.
+  static func picture(in b: CGRect, ratio: Double) -> CGRect { let w = min(b.width, b.height * ratio), h = w / max(0.1, ratio); return CGRect(x: b.midX - w / 2, y: b.midY - h / 2, width: w, height: h) }
+  static func height(_ c: CameraLook, _ ratio: Double) -> Double { c.width * ratio / c.shape.ratio } // as a part of the picture's height
+  static func frame(_ c: CameraLook, in p: CGRect) -> CGRect { let w = c.width * p.width, h = w / c.shape.ratio; return CGRect(x: p.minX + c.x * p.width - w / 2, y: p.minY + c.y * p.height - h / 2, width: w, height: h) }
+
+  /// Always a sane size and always wholly inside the picture: a camera can never get lost off the edge.
+  static func kept(_ c: CameraLook, ratio: Double = 16.0 / 9) -> CameraLook {
+    var c = c; func sane(_ v: Double, _ or: Double) -> Double { v.isFinite ? v : or }
+    c.width = min(max(sane(c.width, 0.24), least), min(1, c.shape.ratio / ratio)); let h = height(c, ratio)
+    c.x = min(max(sane(c.x, 0.5), c.width / 2), 1 - c.width / 2); c.y = min(max(sane(c.y, 0.5), h / 2), 1 - h / 2)
+    c.zoom = min(max(sane(c.zoom, 1), 1), 4); c.panX = min(max(sane(c.panX, 0), -1), 1); c.panY = min(max(sane(c.panY, 0), -1), 1); c.opacity = min(max(sane(c.opacity, 1), 0.2), 1); c.corner = min(max(sane(c.corner, 0.12), 0), 0.5); return c
+  }
+  /// Moves by points. Within `reach` it settles on the picture's edges, margins and middle, and in line with other cameras.
+  static func moved(_ c: CameraLook, by d: CGSize, in p: CGRect, others: [CameraLook] = [], reach: Double = 9) -> (CameraLook, [Guide]) {
+    guard p.width > 1, p.height > 1 else { return (c, []) }
+    var c = c, guides: [Guide] = []; let ratio = p.width / p.height; c.x += d.width / p.width; c.y += d.height / p.height; c = kept(c, ratio: ratio)
+    if reach > 0 {
+      let o = others.filter { !$0.hidden && !$0.apart && $0.id != c.id }
+      func settle(_ v: Double, half: Double, size: Double, edge: Double, lines: [(Double, Double)]) -> (Double, Double?) { // lines: where the middle would go, and where the guide is drawn
+        let all = [(half, 0.0), (1 - half, 1.0), (edge + half, edge), (1 - edge - half, 1 - edge), (0.5, 0.5)] + lines
+        let near = all.map { ($0, abs($0.0 - v) * size) }.filter { $0.1 <= reach }.min { $0.1 < $1.1 }; return near.map { ($0.0.0, $0.0.1) } ?? (v, nil) }
+      let hw = c.width / 2, hh = height(c, ratio) / 2, gapX = margin, gapY = margin * ratio
+      let xs = o.flatMap { k -> [(Double, Double)] in let l = k.x - k.width / 2, r = k.x + k.width / 2; return [(l + hw, l), (r - hw, r), (k.x, k.x), (r + gapX + hw, r + gapX), (l - gapX - hw, l - gapX)] }
+      let ys = o.flatMap { k -> [(Double, Double)] in let h = height(k, ratio) / 2, t = k.y - h, b = k.y + h; return [(t + hh, t), (b - hh, b), (k.y, k.y), (b + gapY + hh, b + gapY), (t - gapY - hh, t - gapY)] }
+      let (nx, gx) = settle(c.x, half: hw, size: p.width, edge: gapX, lines: xs), (ny, gy) = settle(c.y, half: hh, size: p.height, edge: gapY, lines: ys)
+      c.x = nx; c.y = ny; if let gx { guides.append(Guide(upright: true, at: gx)) }; if let gy { guides.append(Guide(upright: false, at: gy)) } }
+    return (kept(c, ratio: ratio), guides)
+  }
+  /// Pulls one corner to a point. The opposite corner stays where it is and the shape stays the same.
+  static func resized(_ c: CameraLook, _ k: Handle, to q: CGPoint, in p: CGRect) -> CameraLook {
+    guard p.width > 1, p.height > 1 else { return c }
+    let f = frame(c, in: p), left = k == .topLeft || k == .bottomLeft, up = k == .topLeft || k == .topRight, ax = left ? f.maxX : f.minX, ay = up ? f.maxY : f.minY
+    let room = min(left ? ax - p.minX : p.maxX - ax, (up ? ay - p.minY : p.maxY - ay) * c.shape.ratio)
+    let w = min(max(max(left ? ax - q.x : q.x - ax, (up ? ay - q.y : q.y - ay) * c.shape.ratio), least * p.width), max(room, least * p.width)), h = w / c.shape.ratio
+    var n = c; n.width = w / p.width; n.x = ((left ? ax - w / 2 : ax + w / 2) - p.minX) / p.width; n.y = ((up ? ay - h / 2 : ay + h / 2) - p.minY) / p.height; return kept(n, ratio: p.width / p.height)
+  }
+  /// Grows or shrinks about its own middle.
+  static func scaled(_ c: CameraLook, by f: Double, ratio: Double = 16.0 / 9) -> CameraLook { var n = c; n.width *= f; return kept(n, ratio: ratio) }
+  static func placed(_ c: CameraLook, _ s: Spot, ratio: Double = 16.0 / 9) -> CameraLook {
+    var n = kept(c, ratio: ratio); let col = s.rawValue % 3, row = s.rawValue / 3, hw = n.width / 2, hh = height(n, ratio) / 2, my = margin * ratio
+    n.x = [margin + hw, 0.5, 1 - margin - hw][col]; n.y = [my + hh, 0.5, 1 - my - hh][row]; return kept(n, ratio: ratio) }
+  /// A new camera goes to the first corner that is free.
+  static func welcome(_ c: CameraLook, among o: [CameraLook], ratio: Double = 16.0 / 9) -> CameraLook {
+    let unit = CGRect(x: 0, y: 0, width: ratio, height: 1), taken = o.filter { !$0.hidden && !$0.apart }.map { frame($0, in: unit) }
+    let tries = [Spot.bottomRight, .topRight, .topLeft, .bottomLeft, .right, .left, .top, .bottom].map { placed(c, $0, ratio: ratio) }
+    return tries.first { t in !taken.contains { $0.intersects(frame(t, in: unit)) } } ?? tries[0] }
+  static func arranged(_ all: [CameraLook], _ s: Style, ratio: Double = 16.0 / 9) -> [CameraLook] {
+    let live = all.indices.filter { !all[$0].hidden && !all[$0].apart }; guard !live.isEmpty else { return all }; var out = all; let n = Double(live.count)
+    switch s {
+    case .corners: for (i, k) in live.enumerated() { var c = out[k]; c.width = 0.22; out[k] = placed(c, [.bottomRight, .topRight, .topLeft, .bottomLeft][i % 4], ratio: ratio) }
+    case .row, .column:
+      let gap = s == .row ? margin : margin * ratio, room = 1 - gap * (n + 1), total = live.reduce(0.0) { $0 + (s == .row ? all[$1].shape.ratio / ratio : 1) } // each as tall, or as wide, as the next
+      let side = min(s == .row ? 0.30 : 0.24, s == .row ? room / total : 1); var at = 0.0
+      let sizes = live.map { k -> Double in s == .row ? side * all[k].shape.ratio / ratio : 0 }
+      if s == .row { at = 1 - gap - sizes.reduce(0, +) - gap * (n - 1); for (i, k) in live.enumerated() { var c = out[k]; c.width = sizes[i]; c.x = at + sizes[i] / 2; c.y = 1 - margin * ratio - side / 2; at += sizes[i] + gap; out[k] = kept(c, ratio: ratio) } }
+      else { var w = side; let tall = { (w: Double) in live.reduce(0.0) { $0 + w * ratio / all[$1].shape.ratio } }; if tall(w) > room { w *= room / tall(w) }; at = gap
+        for k in live { var c = out[k]; c.width = w; let h = height(c, ratio); c.x = 1 - margin - w / 2; c.y = at + h / 2; at += h + gap; out[k] = kept(c, ratio: ratio) } }
+    case .whole: var c = out[live[0]]; c.shape = .wide; c.width = 1; c.x = 0.5; c.y = 0.5; out[live[0]] = kept(c, ratio: ratio); let first = out.remove(at: live[0]); out.insert(first, at: 0) // at the back, so the others stay in view
+    }
+    return out }
+
+  /// Where a window goes on another display: the same size if it fits, otherwise smaller in the same shape, in the middle.
+  static func window(_ w: CGRect, on screen: CGRect) -> CGRect { let f = min(1, screen.width * 0.96 / max(1, w.width), screen.height * 0.96 / max(1, w.height)), s = CGSize(width: (w.width * f).rounded(), height: (w.height * f).rounded()); return CGRect(x: (screen.midX - s.width / 2).rounded(), y: (screen.midY - s.height / 2).rounded(), width: s.width, height: s.height) }
+
+  /// Which devices may be laid over the game. Never the card the game comes from; a second capture card is fine, many use one for a big camera.
+  static func offered(_ all: [Card], game: String?, used: Set<String>) -> [Card] {
+    let cards = all.filter { $0.kind == .card }; return all.filter { c in c.id != game && !used.contains(c.id) && !(c.kind == .card && cards.count < 2) } }
+}

@@ -26,7 +26,8 @@ Sources/Core/     shared by Mac and iPad
   Model.swift       runs it all: finding, starting, recovering, hints
   Views.swift       everything drawn over the game
   SimCard.swift, Scene.swift    the simulated card and its test picture
-Sources/Mac, Sources/Pad        the window around it
+  Layout.swift      where cameras lie over the game (pure arithmetic)
+Sources/Mac, Sources/Pad        the window around it; Mac/Cameras.swift, Mac/MenuBar.swift
 tests/run.py      THE test command; budgets.json holds the limits
 tools/            build, install, release
 docs/             ARCHITECTURE, DECISIONS, TESTING, CARDS, RELEASING, PROGRESS
@@ -45,6 +46,6 @@ docs/             ARCHITECTURE, DECISIONS, TESTING, CARDS, RELEASING, PROGRESS
 - **Never** name a chip in code, change a system sound setting, use the network, open a device that is not a card, or
   keep pictures or sound in the log.
 - **On the owner's Mac:** test windows float, take no focus and close themselves. Never go full screen unless the Mac has
-  been idle for a minute. Never use the built-in camera. Anything that asks for permission is announced first.
+  been idle for a minute. Never open a person's own camera; `--cameras 3` brings demo ones. Anything that asks for permission is announced first.
 - **Copy nothing** from Veyra (GPL-3.0), OBS (GPL) or Frameback (GPL). Facts and ideas are fine, code is not.
 - Never push, publish or release without the owner's word. `docs/PROGRESS.md` says where things stand; update it.

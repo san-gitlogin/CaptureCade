@@ -8,8 +8,8 @@ cat > $A/Info.plist <<P
 <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>local.siliconcapture</string><key>CFBundleName</key><string>CaptureCade</string><key>CFBundleExecutable</key><string>CaptureCade</string><key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>$V</string><key>CFBundleVersion</key><string>$(git rev-list --count HEAD)</string><key>LSMinimumSystemVersion</key><string>14.0</string><key>NSHighResolutionCapable</key><true/>
-<key>NSCameraUsageDescription</key><string>macOS treats capture cards as cameras. This shows the picture from yours.</string><key>NSMicrophoneUsageDescription</key><string>Plays the sound from your capture card. Your microphone is never used.</string>
-<key>NSCameraReactionEffectGesturesEnabledDefault</key><false/></dict></plist>
+<key>NSCameraUsageDescription</key><string>macOS treats capture cards as cameras. This shows the picture from yours, and your own cameras only if you add them.</string><key>NSMicrophoneUsageDescription</key><string>Plays the sound from your capture card. Your microphone is never used.</string>
+<key>NSCameraReactionEffectGesturesEnabledDefault</key><false/><key>NSCameraUseContinuityCameraDeviceType</key><true/></dict></plist>
 P
 if [[ -f $K/dev.keychain-db ]]; then # one stable identity, so macOS asks for the camera once; private HOME, so the real keychain list stays as it is
   export HOME=$K/home; mkdir -p $HOME/Library/Preferences; security list-keychains -d user -s $K/dev.keychain-db; security unlock-keychain -p "$(cat $K/pass)" $K/dev.keychain-db

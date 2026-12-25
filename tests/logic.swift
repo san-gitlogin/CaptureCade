@@ -96,6 +96,38 @@ func gliding() {
     check(g.stutter < 0.45 && g.shown > rate * 0.985 && g.delay < (speed > 60.1 ? 50 : 40), String(format: "%d fps game, card at %.2f, shown at %.0f on %.0f Hz: %.2f%% stutters, %.1f shown/s, delay %.0f ms", fps, speed, rate, screen, g.stutter, g.shown, g.delay)) } }
   do { let (f, truth) = card(30, 60.0001), g = glide(f, truth: truth, fps: 30, screen: 120, rate: 0); check(g.stutter < 0.1 && abs(g.shown - 30) < 0.6, String(format: "no made pictures: %.1f shown/s, %.2f%% stutters, delay %.0f ms", g.shown, g.stutter, g.delay)) }
 }
+/// The streamer's cameras: whatever is done to them, they stay whole, in shape and inside the picture.
+func layout() {
+  print("Cameras over the game")
+  let ratio = 16.0 / 9, pics = [CGRect(x: 0, y: 0, width: 1120, height: 630), CGRect(x: 0, y: 66, width: 1512, height: 850.5), CGRect(x: 0, y: 0, width: 640, height: 360), CGRect(x: 100, y: 0, width: 3840, height: 2160)]
+  func inside(_ c: CameraLook, _ p: CGRect) -> Bool { p.insetBy(dx: -0.01, dy: -0.01).contains(Layout.frame(c, in: p)) }
+  func shaped(_ c: CameraLook, _ p: CGRect) -> Bool { let f = Layout.frame(c, in: p); return abs(f.width / f.height - c.shape.ratio) < 0.001 }
+  var d = Rand(s: 21), bad = 0, steps = 0
+  for p in pics { var all = (0..<3).map { CameraLook(id: "\($0)", name: "C\($0)") }
+    for _ in 0..<5000 { let k = Int(d.next() * 3) % 3, o = all; steps += 1
+      switch Int(d.next() * 7) { case 0, 1: all[k] = Layout.moved(all[k], by: CGSize(width: (d.next() - 0.5) * 900, height: (d.next() - 0.5) * 900), in: p, others: o).0
+      case 2: all[k] = Layout.resized(all[k], Layout.Handle.allCases[Int(d.next() * 4) % 4], to: CGPoint(x: d.next() * 5000 - 500, y: d.next() * 3000 - 400), in: p)
+      case 3: all[k] = Layout.scaled(all[k], by: 0.3 + d.next() * 3); case 4: all[k] = Layout.placed(all[k], Layout.Spot.allCases[Int(d.next() * 9) % 9]); case 5: all[k].shape = CameraLook.Shape.allCases[Int(d.next() * 4) % 4]; all[k] = Layout.kept(all[k])
+      default: all = Layout.arranged(all, Layout.Style.allCases[Int(d.next() * 4) % 4]) }
+      if all.contains(where: { !inside($0, p) || !shaped($0, p) || $0.width < Layout.least - 1e-9 }) || Set(all.map(\.id)).count != 3 { bad += 1 } } }
+  check(bad == 0, "\(steps) random moves, pulls, shapes and arrangements: never outside, never out of shape, none lost")
+  let p = pics[0]; var c = Layout.placed(CameraLook(id: "a", name: "A"), .middle), worst = 0.0
+  for k in Layout.Handle.allCases { let f = Layout.frame(c, in: p), n = Layout.resized(c, k, to: CGPoint(x: k == .topLeft || k == .bottomLeft ? f.minX - 60 : f.maxX + 60, y: f.midY), in: p), g = Layout.frame(n, in: p); worst = max(worst, abs((k == .topLeft || k == .bottomLeft ? g.maxX - f.maxX : g.minX - f.minX)), abs((k == .topLeft || k == .topRight ? g.maxY - f.maxY : g.minY - f.minY))) }
+  check(worst < 0.01, "pulling a corner leaves the opposite one where it is")
+  c = Layout.placed(c, .topLeft); let (s, g) = Layout.moved(c, by: CGSize(width: 5, height: -4), in: p); check(abs(s.x - c.x) < 1e-9 && abs(s.y - c.y) < 1e-9 && g.count == 2, "near the margin it settles there and shows both lines")
+  let free = Layout.moved(c, by: CGSize(width: 5, height: 4), in: p, reach: 0).0; check(abs((free.x - c.x) * p.width - 5) < 1e-6, "with the key held it goes exactly where it is put")
+  var b = CameraLook(id: "b", name: "B"); b = Layout.placed(b, .middle); let lined = Layout.moved(b, by: CGSize(width: 0, height: (c.y - b.y) * p.height + 6), in: p, others: [c]).0; check(abs(lined.y - c.y) < 1e-9, "two cameras line up")
+  var some: [CameraLook] = []; for i in 0..<4 { some.append(Layout.welcome(CameraLook(id: "\(i)", name: "\(i)"), among: some)) }; let unit = CGRect(x: 0, y: 0, width: ratio, height: 1)
+  func apart(_ a: [CameraLook]) -> Bool { let f = a.map { Layout.frame($0, in: unit).insetBy(dx: 1e-6, dy: 1e-6) }; return !f.indices.contains { i in f.indices.contains { $0 > i && f[$0].intersects(f[i]) } } }
+  check(apart(some), "four new cameras each get a free place"); some[1].shape = .circle; some[2].shape = .tall
+  check([Layout.Style.corners, .row, .column].allSatisfy { apart(Layout.arranged(some, $0)) }, "arranged in corners, a row or a column none covers another, in mixed shapes")
+  some = some.map { Layout.kept($0) }; let whole = Layout.arranged(some, .whole); check(abs(whole[0].width - 1) < 1e-9 && whole[0].id == "0", "one camera can take the whole picture, behind the others")
+  let kept = try! JSONDecoder().decode([CameraLook].self, from: JSONEncoder().encode(whole)), old = try! JSONDecoder().decode(CameraLook.self, from: Data(#"{"id":"x","name":"Old","width":99,"later":true}"#.utf8)); check(kept == whole && old.width <= 1 && old.opacity == 1, "a saved layout comes back the same, and one from another version still opens")
+  let small = Layout.frame(some[0], in: pics[2]), large = Layout.frame(some[0], in: pics[3]); check(abs(small.width / 640 - large.width / 3840) < 1e-9, "the same layout in a small window and on a 4K display")
+  let laptop = CGRect(x: 0, y: 0, width: 1512, height: 945), tv = CGRect(x: 1512, y: -200, width: 1920, height: 1055), w = CGRect(x: 100, y: 100, width: 1800, height: 1012); check(tv.contains(Layout.window(w, on: tv)) && laptop.contains(Layout.window(w, on: laptop)) && Layout.window(w, on: tv).width == 1800, "a window sent to another display fits there")
+  let game = Card(id: "g", name: "V-Z632", vendor: 0x345f), link = Card(id: "l", name: "Cam Link 4K", vendor: 0x0fd9); var face = Card(id: "f", name: "FaceTime HD Camera"); face.isPhoneOrBuiltIn = true
+  check(Layout.offered([game, face], game: "g", used: []).map(\.id) == ["f"] && Layout.offered([game, face], game: nil, used: []).map(\.id) == ["f"] && Layout.offered([game, link, face], game: "g", used: ["f"]).map(\.id) == ["l"], "the game's own card is never offered as a camera; a second card is")
+}
 /// The light in the menu bar: right for every state, calm about single bad seconds.
 func health() {
   print("Menu bar light")
@@ -150,7 +182,7 @@ func hitches() {
   check(jump < 18 && back > -0.0001, String(format: "a game that skips a picture: motion jumps at most %.1f ms in one refresh", jump))
 }
 func pacing() {
-  hitches(); repeating(); gliding(); everyCard(); health()
+  hitches(); repeating(); gliding(); everyCard(); health(); layout()
   print("Pacing, one minute each, with USB timing jitter")
   func t(_ name: String, _ r: Result, fps: Double, even: Double, delay: Double, skips: Int = 6) {
     let got = Double(r.shown) / 58

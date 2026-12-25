@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0
+
+- Your own cameras over the game, up to four: drag to move, pull a corner to resize, scroll to grow, arrow keys to nudge. They settle on margins, the middle and each other; hold Command to place freely.
+- Right-click a camera for its place, size, shape, corners, frame, zoom, see-through, mirror, shadow and lock, for macOS's own background blur and replacement, or for a window of its own.
+- Arrange all of them at once, hide them with C. A hidden camera is off, its light too. The layout is remembered.
+- The game can be sent to another display from the Game menu.
+- More room in the menu bar panel, with the cameras in it. On a low screen it scrolls.
+
 ## 0.6.0
 
 - An icon in the menu bar: the HDMI port with a status light, and the pictures shown each second. Each state has its own shape as well as its colour.

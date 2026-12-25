@@ -219,3 +219,22 @@ The delay limits in `budgets.json` rose with D-19, which trades about 15 ms for 
 
 - `slow graphics chip, Lowest delay`
 - `a slow graphics chip`
+
+## D-22 · 2026-12-25 · Cameras lie on the game, they do not go through it
+
+Most people with a capture card stream, and want themselves in the picture. OBS mixes every source into one picture for every frame.
+Here each camera is a layer of its own that the system draws (`AVCaptureVideoPreviewLayer`): not one picture of a camera passes
+through our code, and the game's way to the screen knows nothing of them. **Measured** on the running GTA 6, three cameras on and off
+in turns: 59.9 shown, 0 dropped, 0.7 % uneven, both ways.
+From OBS: sources one can hide and lock, an order, snapping with a key to switch it off, and precise places. Left out: scenes, a mixer.
+Places are parts of the picture, so one layout serves every window size. A camera cannot leave the picture and get lost.
+Hidden means off. 720p is asked for: a camera in a corner needs no more. Its device is not locked, so other apps can use it as well.
+A device given to a camera is never opened as the game, and the game's card is not offered as a camera.
+**Not done:** green screen (needs work on every picture; macOS's own background replacement is offered instead), recording, streaming.
+
+- `random moves, pulls, shapes and arrangements: never outside, never out of shape, none lost`
+- `three cameras over the game: all run and it stays as smooth`
+- `a real device as a camera over a simulated game`
+- `the game's own card is never offered as a camera; a second card is`
+- `no test ever opens a person's own camera`
+- `built-in, iPhone and plugged-in cameras are all looked for`

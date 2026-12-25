@@ -16,6 +16,8 @@ class StandInGlass: NSView { @objc dynamic var cornerRadius: CGFloat = 0; @objc 
   let out = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? "build/face"); try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
   Log.on = false
   let player = Player(engine: try Engine(shaders: String(contentsOfFile: "Sources/Core/Shaders.metal", encoding: .utf8))), source = NoCard(), model = Model(player: player, source: source, store: nil)
+  let three = [Card(id: "pretend 0", name: "FaceTime HD Camera"), Card(id: "pretend 1", name: "Logitech StreamCam"), Card(id: "pretend 2", name: "iPhone 17 Pro Camera with a very long name")]
+  let none = Cameras(store: nil, devices: { [] }), cams = Cameras(store: nil, devices: { three }, make: { PretendFeed(Int($0.suffix(1)) ?? 0, tell: $1) }); three.forEach(cams.add); cams.edit("pretend 1") { $0.locked = true }; cams.edit("pretend 2") { $0.hidden = true }; RunLoop.current.run(until: Date() + 0.5)
   let card = Card(id: "1", name: "V-Z632", vendor: 0x345f, product: 0x2130), mode = Mode(width: 1920, height: 1080, rate: 60, code: "yuvs"), smooth = (0..<60).map { Vitals(shown: [60, 60, 59, 60, 61][$0 % 5], new: 30, delay: 56, sound: 61) }
   let rough = (0..<60).map { $0 < 50 ? Vitals(shown: 60, new: 30, delay: 56, sound: 61) : Vitals(shown: 34 + $0 % 9, new: 30, uneven: 0.4, delay: 64, sound: 61) }
   let states: [(String, () -> Void)] = [
@@ -32,8 +34,8 @@ class StandInGlass: NSView { @objc dynamic var cornerRadius: CGFloat = 0; @objc 
   print("Panel")
   var sizes: [String] = [], titles = Set<String>()
   for (n, set) in states { set(); titles.insert(model.pulse.health.title)
-    for dark in [true, false] { let h = NSHostingView(rootView: Panel(model: model, pulse: model.pulse, screenRate: 120, deeds: Deeds())); h.sizingOptions = .intrinsicContentSize; h.frame = NSRect(origin: .zero, size: h.fittingSize); if dark { sizes.append("\(n) \(Int(h.frame.height))") }
-      if h.frame.width != Panel.width || h.frame.height > 620 || h.frame.height < 120 { check(false, "\(n) fits: \(h.frame.size)") }
+    for dark in [true, false] { let h = NSHostingView(rootView: Panel(model: model, pulse: model.pulse, cameras: ["good", "rough"].contains(n) ? cams : none, screenRate: 120, deeds: Deeds())); h.sizingOptions = .intrinsicContentSize; h.frame = NSRect(origin: .zero, size: h.fittingSize); if dark { sizes.append("\(n) \(Int(h.frame.height))") }
+      if h.frame.width != Panel.width || h.frame.height > 860 || h.frame.height < 120 { check(false, "\(n) fits: \(h.frame.size)") }
       save(picture(h, back: dark ? NSColor(white: 0.16, alpha: 1) : NSColor(white: 0.93, alpha: 1), dark: dark), "panel-\(n)-\(dark ? "dark" : "light")") } }
   check(true, "heights: " + sizes.joined(separator: ", ")); check(titles.count == states.count - 1, "each state has words of its own (\(titles.count) titles; AirPods share the good one)")
   print("Icon")
@@ -50,6 +52,21 @@ class StandInGlass: NSView { @objc dynamic var cornerRadius: CGFloat = 0; @objc 
   if !real, !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency { check(plain is NSVisualEffectView && box.superview === plain, "before macOS 26: the classic material")
     objc_registerClassPair(objc_allocateClassPair(StandInGlass.self, "NSGlassEffectView", 0)!); let b2 = NSView(frame: box.frame), g = Backdrop.wrap(b2, radius: 20); check(String(cString: object_getClassName(g)).contains("NSGlassEffectView") && (g as? StandInGlass)?.contentView === b2 && (g as? StandInGlass)?.cornerRadius == 20, "when the system has NSGlassEffectView: the panel sits in it, with its corners") }
   check(Backdrop.solid(NSView(frame: box.frame), 20) is Backdrop.Plate, "reduced transparency: a solid plate")
+  print("Cameras")
+  do { model.pose(.playing, card: card, mode: mode, seconds: smooth); let p = Panel(model: model, pulse: model.pulse, cameras: cams, screenRate: 120, deeds: Deeds(), tallest: 420), h = NSHostingView(rootView: p); h.frame = NSRect(x: 0, y: 0, width: Panel.width, height: h.fittingSize.height); check(h.frame.height <= 421, "on a low screen the panel scrolls instead of being cut off: \(Int(h.frame.height))") }
+  check(cams.looks.count == 3 && cams.feeds.count == 2 && cams.states["pretend 0"] == .on && cams.states["pretend 2"] == .off, "three added, the hidden one is really off: \(cams.feeds.count) running")
+  cams.shown = false; check(cams.feeds.isEmpty, "all hidden: none runs"); cams.shown = true; check(cams.feeds.count == 2, "shown again: only those that were")
+  func press(_ m: NSMenu, _ path: String...) -> Bool { var m = m; for (i, t) in path.enumerated() { guard let x = m.items.first(where: { $0.title == t }), x.isEnabled else { return false }; if i == path.count - 1 { (x as? Cameras.Choice)?.run() } else if let s = x.submenu { m = s } }; return true }
+  let id = "pretend 0"; var before = cams.look(id)!, dead: [String] = []
+  for path in [["Position", "Top Left"], ["Size", "Large"], ["Size", "Whole Picture"], ["Size", "Small"], ["Shape", "Circle"], ["Shape", "Upright"], ["Corners", "Round"], ["Frame", "Amber"], ["Closer", "2 ×"], ["See-Through", "50 %"], ["Mirror"], ["Shadow"], ["Lock in Place"], ["Lock in Place"], ["In Its Own Window"], ["In Its Own Window"], ["Show"], ["Show"], ["Reset Look"]] {
+    let ok: Bool = path.count == 2 ? press(cams.menu(for: id), path[0], path[1]) : press(cams.menu(for: id), path[0]); let now = cams.look(id)!; if !ok || now == before { dead.append(path.joined(separator: " > ")) }; before = now }
+  check(dead.isEmpty, "every choice in a camera's menu changes something" + dead.map { " NOT \($0)" }.joined())
+  _ = press(cams.menu(), "Arrange", Layout.Style.column.name); check(abs(cams.looks[0].x - cams.looks[1].x) < 1e-6, "arranging works from the menu")
+  let stage = Stage(cams); stage.frame = NSRect(x: 0, y: 0, width: 1120, height: 630); stage.layoutSubtreeIfNeeded(); stage.refresh(); check(stage.count.over == 2, "two cameras lie over the game")
+  _ = press(cams.menu(for: id), "Remove"); stage.refresh(); check(stage.count.over == 1 && cams.look(id) == nil && cams.free.map(\.id) == [id], "a removed camera is gone, stopped and free again")
+  var plugged = three; let loose = Cameras(store: nil, devices: { plugged }, make: { PretendFeed(0, tell: $1) }); loose.add(three[0]); RunLoop.current.run(until: Date() + 0.3); plugged = []; loose.refresh(); let lost = loose.states[id]; plugged = three; loose.refresh(); RunLoop.current.run(until: Date() + 0.3)
+  check(lost == .gone && loose.states[id] == .on && loose.look(id) != nil, "unplugged it says so, plugged back in it returns to its place")
+  let d = UserDefaults(suiteName: "capturecade.face")!; d.removePersistentDomain(forName: "capturecade.face"); d.set(try! JSONEncoder().encode(cams.looks), forKey: "cameras"); check(Cameras(store: d, devices: { [] }, make: { PretendFeed(0, tell: $1) }).looks == cams.looks, "the layout is there again after a restart"); d.removePersistentDomain(forName: "capturecade.face")
   print("Deeds"); model.pose(.playing, card: card, mode: mode, seconds: smooth); model.reconnect(); check(source.opened == 1 && model.phase == .starting && model.pulse.health.light == .working, "reconnect opens the card again and the light says so")
   print(bad == 0 ? "FACE PASS" : "FACE FAIL: \(bad)"); exit(bad == 0 ? 0 : 1)
 } }

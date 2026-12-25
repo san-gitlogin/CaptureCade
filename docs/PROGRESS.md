@@ -1,6 +1,6 @@
 # Where things stand
 
-Version 0.6.0, 2026-12-25. Local git only; nothing is published.
+Version 0.7.0, 2026-12-25. Local git only; nothing is published.
 
 **Works, measured:** everything in `tests/run.py`. The owner's V-Z632 opens by itself and delivers 30 of 30 frames.
 
@@ -13,6 +13,8 @@ Version 0.6.0, 2026-12-25. Local git only; nothing is published.
 - [ ] A real M1. Slower chips are only imitated here, by repeating the graphics work.
 - [x] GTA 6 on the real PS5, 2026-12-25: filled to 60, 1340 of 1343 pictures on the screen for exactly two refreshes.
 - [x] Long run: 25 minutes of GTA 6 while streaming, 2026-12-25: sound without a gap, memory 187 to 193 MB, no heat warning.
+- [x] Three demo cameras over the running GTA 6, 2026-12-25: 59.9 shown, 0 dropped, 0.7 % uneven, the same as without. Dragged, snapped, pulled, scrolled, locked and set apart with a real mouse.
+- [ ] A person's own camera, two displays, and OBS taking the window: not tried yet.
 - [x] The menu bar icon live, clicked with a real mouse over a running GTA 6, 2026-12-25. Panel open or closed: the same processor use.
 - [ ] Liquid Glass never seen: this Mac runs macOS 15.
 - [x] All tiers with 0.6.0, except: the processor limit of the GTA 6 case (16.5 % against 12). The build before measures the same at that moment, Spotlight was busy. To be repeated on a quiet Mac.

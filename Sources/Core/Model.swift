@@ -13,6 +13,9 @@ final class Model: ObservableObject {
   @Published private(set) var hint: Hint? { didSet { if hint != oldValue { tell() } } }
   /// For the menu bar. Apart from this object, so that a number a second never redraws anything over the game.
   let pulse = Pulse()
+  var onLook: () -> Void = {}
+  /// Tests only: a line in the log every second.
+  var chatty = false
   @Published var volume = 1.0 { didSet { let v = Float(volume); sound.change { $0.volume = v }; keep("volume", volume) } }
   @Published var muted = false { didSet { let m = muted; sound.change { $0.muted = m } } }
   @Published var fill = Fill.sixty { didSet { player.settings.rate = fill.rate; keep("fill", fill.rawValue) } }
@@ -64,9 +67,13 @@ final class Model: ObservableObject {
 
   // MARK: Finding and opening
 
+  /// Devices the person laid over the game as a camera. They are never opened as the game.
+  var reserved: Set<String> = [] { didSet { if reserved != oldValue, looked { look() } } }
+  private var looked = false
   /// Called at launch and whenever something is plugged in or out.
   func look() {
-    cards = source.cards().filter { $0.kind != .never }
+    looked = true; onLook()
+    cards = source.cards().filter { $0.kind != .never && !reserved.contains($0.id) }
     if let c = card, cards.contains(c) { if phase == .gone { open(c) } else { source.findSound() }; return }
     if card != nil { Log.write("card unplugged"); close(); phase = .gone }
     let remembered = store?.string(forKey: "card"), sure = cards.filter { $0.kind == .card }
@@ -152,7 +159,7 @@ final class Model: ObservableObject {
     if !simulated, logged >= 40, let m = mode, r.uneven > 0.25 || r.dropped > 0 || Double(r.frames) < m.rate * 0.9 || snd.core.gaps > gapsNoted, Date().timeIntervalSince(hiccup) > 5 {
       hiccup = Date(); Log.write("hiccup: \(r.frames) in · \(r.new) new · \(r.shown.count) shown · \(r.dropped) dropped · uneven \(Int(r.uneven * 100))% · picture \(Int(d)) ms · graphics \(Int(r.gpu * 100))% \(player.level) · sound gaps \(snd.core.gaps) · heat \(ProcessInfo.processInfo.thermalState.rawValue)") }
     gapsNoted = snd.core.gaps
-    let note = !simulated && (logged < 40 || logged % 30 == 0); if !simulated { logged += 1 } // every second at first, then twice a minute
+    let note = !simulated && (logged < 40 || chatty || logged % 30 == 0); if !simulated { logged += 1 } // every second at first, then twice a minute
     if showDetails || note {
       let s = snd.core, out = snd.outputMs
       details = String(format: "%d in · %d new · %d shown · %d filled in · %d dropped\npicture %.0f ms · sound %.0f ms · %@\ngraphics %.0f%% · %@ %@", r.frames, r.new, r.shown.count, r.made, r.dropped, d, s.delayMs + out, snd.format.isEmpty ? "no sound" : snd.format, r.gpu * 100, sig.code, player.level == .full ? "full quality" : "\(player.level)")

@@ -27,6 +27,12 @@ Move the mouse for the controls. `F` full screen, `M` mute, `I` details, `0` `1`
 An Apple Silicon Mac with macOS 14 or later, and a card that follows the USB Video Class standard (nearly all USB cards).
 A USB 3 port is needed for 1080p at 60. [More about cards](docs/CARDS.md).
 
+## Yourself in the picture
+
+Move the mouse over the game and click the camera button, then **Add Camera**: the built-in one, an iPhone, a webcam, or a second
+capture card. Drag it where you like, pull a corner to resize, right-click for everything else. **C** hides and shows them all.
+To stream, let your streaming app take the CaptureCade window: game and cameras come together. To keep a camera separate there, choose **In Its Own Window**.
+
 ## If something is wrong
 
 | You see | Do |

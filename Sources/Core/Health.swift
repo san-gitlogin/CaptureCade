@@ -16,7 +16,7 @@ enum GamePhase: Equatable { case waiting, ask(Card), permission, blocked, starti
     case .gone: "Plug it back in and the game carries on."
     case .busy: "Close OBS or any other app that shows it. Your game then appears by itself."
     case .starting: "Opening \(card ?? "your card")…"
-    case .permission: "Capture cards count as a camera and a microphone, so the system asks for each, once. Your own camera and microphone are never used."
+    case .permission: "Capture cards count as a camera and a microphone, so the system asks for each, once. Your own camera stays off unless you add it, and your microphone is never used."
     case .noPicture: "Check that the console is on, with its HDMI cable in the card’s input."
     case .blocked: "Capture cards count as cameras. Turn on CaptureCade under Camera and under Microphone."
     case .ask(let c): "“\(c.name)” is connected, but it does not say what it is."
@@ -80,7 +80,7 @@ struct Health: Equatable {
     if v.eased { return Health(light: .notice, title: "Taking it easier", text: "This \(thisDevice) is busy or warm, so extra picture work is reduced. The game keeps running.") }
     var h = Health(light: .good, title: v.new < 3 ? "Ready, the picture is still" : "Playing smoothly")
     if gameSlow { h.title = "Playing"; h.note = "The game itself is slower right now. That comes from the console, not from this \(thisDevice)."; h.noteIcon = "gamecontroller" }
-    else if v.sound - v.delay > 90 { h.note = "Wireless headphones run about \(Int(((v.sound - v.delay) / 10).rounded()) * 10) ms behind the picture. Wired ones and the speakers stay in time." }
+    else if v.sound - v.delay > 90 { h.note = "Wireless headphones run about \(Int(((v.sound - v.delay) / 10).rounded()) * 10) ms behind. Wired ones and the speakers stay in time." }
     return h
   }
 }
