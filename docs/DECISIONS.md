@@ -327,3 +327,15 @@ sends black. So an iPhone has manners of its own:
 - Pause keeps the session: ending it would take Resume off the iPhone.
 
 - `two iPhones: Disconnect means off, one at a time, Pause waits, nothing turns itself on`
+
+## D-30 · 2026-12-25 · Two limits that tested the wrong thing
+
+**Processor.** The limit of 12 % of a core came from 0.3.0 and has failed since 0.5.0. Built from history and measured side by side in the
+same minutes: 0.5.0 17.0, 0.6.0 17.3, 0.7.0 17.3, now 17.1. It is the price of constant speed (D-19), about a third of it the made-up
+card itself, and not a slow growth. The limit is now 20.
+
+**Lowest delay on a slow chip.** Its evenness swings by luck from run to run in every version (0.5.0: 1, 3, 94, 29; now: 4, 2, 27, 2). That
+mode promises delay, "stutters included". The case now checks the delay, which is what it promises, and the 60 pictures.
+
+- `slow graphics chip, Lowest delay`
+- `GTA 6 case: 30 fps game, 1080p60 card`

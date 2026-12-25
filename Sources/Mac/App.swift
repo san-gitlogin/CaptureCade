@@ -30,7 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   func applicationDidFinishLaunching(_ n: Notification) {
     do { player = Player(engine: try Engine(shaders: String(contentsOf: Bundle.main.resourceURL!.appendingPathComponent("Shaders.metal"), encoding: .utf8))) }
     catch { let a = NSAlert(); a.messageText = "This Mac cannot show the picture"; a.informativeText = error.localizedDescription; a.runModal(); NSApp.terminate(nil); return }
-    if value("--sim") == nil, let t = ["--away", "--demo", "--unseen", "--cameras", "--viewers", "--close"].first(where: args.contains) { print("\(t) needs --sim: a test never becomes a second real app over someone's game"); exit(2) }
+    if value("--sim") == nil, let t = ["--away", "--demo", "--unseen", "--cameras", "--viewers", "--viewers-after", "--close"].first(where: args.contains) { print("\(t) needs --sim: a test never becomes a second real app over someone's game"); exit(2) }
     Pane.away = args.contains("--away"); SimCard.demo = value("--demo")
     if let story = value("--sim") { Log.on = false; sim = SimCard(device: player.engine.device, story: story, game: Double(value("--game") ?? "30")!) }
     let store: UserDefaults? = sim == nil ? .standard : nil
@@ -103,7 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let place = stage.place(c.id).map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))x\(Int($0.height))" } ?? "none"
     Log.write("test: camera \(i + 1) \(cameras.states[c.id]?.word ?? "-"): \((cameras.feeds[c.id] as? LiveFeed)?.health ?? "no feed"), tile \(place)") } }
   /// Always the game, whichever window was clicked last.
-  @objc func full() { comeForward(); window.toggleFullScreen(nil) }
+  @objc func full() { if let f = fullPressed { f(); return }; comeForward(); window.toggleFullScreen(nil) }
   @objc func nextLayout() { cameras.nextSplit() }
   @objc func toggleCameras() { cameras.shown.toggle() }
   @objc func mute() { model.muted.toggle() }
@@ -149,11 +149,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func click(_ name: String) {
       guard let a = Touch.areas[name] else { pressed.append("no \(name)"); return }; let p = host.convert(NSPoint(x: a.midX, y: a.midY), to: nil)
       for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { let e = NSEvent.mouseEvent(with: t, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: t == .leftMouseDown ? 1 : 0)!; if t == .leftMouseDown, name == "Options" { NSApp.postEvent(NSEvent.mouseEvent(with: .leftMouseUp, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 0)!, atStart: false) }; if t == .leftMouseDown || name != "Options" { NSApp.sendEvent(e) } } }
-    func key(_ c: String) { _ = NSApp.mainMenu!.performKeyEquivalent(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: ["m": 46, "i": 34, "0": 29, "1": 18, "2": 19][c] ?? 0)!) }
+    func key(_ c: String) { _ = NSApp.mainMenu!.performKeyEquivalent(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: ["m": 46, "f": 3, "i": 34, "0": 29, "1": 18, "2": 19][c] ?? 0)!) }
     let steps: [(String, () -> Void, () -> Bool)] = [
       ("full", { click("Full screen") }, { true }), ("mute", { click("Mute") }, { [self] in model.muted }), ("sound on", { click("Mute") }, { [self] in !model.muted }),
       ("motion off", { click("Motion 0") }, { [self] in model.fill == .off }), ("motion 60", { click("Motion 1") }, { [self] in model.fill == .sixty }), ("motion most", { click("Motion 2") }, { [self] in model.fill == .most }),
-      ("options", { click("Options") }, { true }), ("key m", { key("m") }, { [self] in model.muted }), ("key i", { key("i") }, { [self] in model.showDetails }), ("key 1", { key("1") }, { [self] in model.fill == .sixty }),
+      ("options", { click("Options") }, { true }), ("key m", { key("m") }, { [self] in model.muted }), ("full", { key("f") }, { true }), ("key i", { key("i") }, { [self] in model.showDetails }), ("key 1", { key("1") }, { [self] in model.fill == .sixty }),
       ("close", { [self] in if model.hint != nil { click("Close") } }, { [self] in model.hint == nil })]
     for (i, s) in steps.enumerated() { DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.45) { [self] in
       wake(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { s.1(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [self] in if !["full", "options"].contains(s.0), s.2() { pressed.append(s.0) } } } } }
@@ -168,6 +168,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if args.contains("--full") { window.level = .normal; window.collectionBehavior = .fullScreenPrimary; NSApp.setActivationPolicy(.regular); NSApp.activate(); window.makeKeyAndOrderFront(nil); DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.window.toggleFullScreen(nil) } }
     if let b = value("--buffers").flatMap(Int.init) { player.layer.maximumDrawableCount = b }
     if Pane.away { window.level = NSWindow.Level(Int(CGWindowLevelForKey(.desktopWindow)) - 1); window.setFrameOrigin(NSPoint(x: -6000, y: -6000)); player.settings.visible = true; window.orderBack(nil) } else if args.contains("--unseen") { player.settings.visible = true; Stage.open = { _ in } } else { window.orderFrontRegardless() } // everything but the glass, while someone else uses the screen
+    if let s = value("--viewers-after").flatMap(Double.init) { DispatchQueue.main.asyncAfter(deadline: .now() + s) { self.cameras.viewersOnly = true } }
     if let s = value("--close").flatMap(Double.init) { DispatchQueue.main.asyncAfter(deadline: .now() + s) { self.window.close() } }
     if args.contains("--controls") { Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.wake() } }
     if let seed = value("--chaos").flatMap(UInt64.init) { chaos(seed) }
@@ -218,7 +219,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let at = { (v: [Double], p: Double) in v.isEmpty ? 0 : v[min(v.count - 1, Int(Double(v.count) * p))] }, sum = { (k: KeyPath<Player.Report, Int>) in Double(use.map { $0[keyPath: k] }.reduce(0, +)) }, snd = model.sound.state, sig = player.signal
     let phase: String; switch model.phase { case .waiting: phase = "waiting"; case .ask: phase = "ask"; case .permission: phase = "permission"; case .blocked: phase = "blocked"; case .starting: phase = "starting"; case .busy: phase = "busy"; case .playing: phase = "playing"; case .noPicture: phase = "noPicture"; case .gone: phase = "gone" }
     var r: [String: Any] = [:]
-    r["phase"] = phase; r["ended"] = ended; r["viewers"] = director.viewers != nil; r["sawBusy"] = sawBusy; r["full"] = window.styleMask.contains(.fullScreen); r["area"] = [player.area.minX, player.area.minY, player.area.width, player.area.height]; r["cameras"] = "\(stage.count.over) over, \(cameras.states.values.filter { $0 == .on }.count) on"; r["panel"] = panelWalk.joined(separator: ", "); r["pressed"] = pressed.joined(separator: ", "); r["hint"] = model.hint.map { "\($0)" } ?? ""; r["card"] = model.card?.name ?? ""; r["mode"] = model.mode?.label ?? ""
+    r["phase"] = phase; r["ended"] = ended; r["viewers"] = director.viewers != nil; r["inFront"] = window.isOnActiveSpace && window.occlusionState.contains(.visible) && NSApp.keyWindow === window; r["sawBusy"] = sawBusy; r["full"] = window.styleMask.contains(.fullScreen); r["area"] = [player.area.minX, player.area.minY, player.area.width, player.area.height]; r["cameras"] = "\(stage.count.over) over, \(cameras.states.values.filter { $0 == .on }.count) on"; r["cameraWords"] = cameras.looks.map { cameras.word($0) }; r["panel"] = panelWalk.joined(separator: ", "); r["pressed"] = pressed.joined(separator: ", "); r["hint"] = model.hint.map { "\($0)" } ?? ""; r["card"] = model.card?.name ?? ""; r["mode"] = model.mode?.label ?? ""
     r["layout"] = sig.code; r["width"] = sig.width; r["height"] = sig.height; r["brightest"] = sig.brightest; r["seconds"] = use.count
     r["events"] = events; r["in"] = sum(\.frames) / n; r["new"] = sum(\.new) / n; r["drawn"] = sum(\.drawn) / n; r["shown"] = Double(shown.count) / n
     r["filled"] = sum(\.made) / n; r["dropped"] = sum(\.dropped); r["late"] = sum(\.late); let usual = at(gaps, 0.5); r["uneven"] = 100 * Double(gaps.filter { abs($0 - usual) > 2 }.count) / Double(max(1, gaps.count)); r["gap50"] = usual; r["gap99"] = at(gaps, 0.99)

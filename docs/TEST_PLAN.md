@@ -42,7 +42,7 @@ order and checks after each that everything on this page still holds.
 | 3.1 | Dragged through any size, full screen, small | smooth, whole picture | stories: `window dragged through sixty sizes` |
 | 3.2 | Every button and key | does its job | stories: `every button and key does its job when pressed` |
 | 3.3 | Closed with the red button while a stream or camera window is open | everything ends: sound, card, cameras | stories: `closing the game ends everything, also with a stream window open` |
-| 3.4 | `F` after clicking the stream window | the game goes full screen, not the stream | hand: to be seen |
+| 3.4 | `F` after clicking the stream window | the game goes full screen, not the stream | stories: `every button and key does its job when pressed` |
 | 3.5 | Covered, minimised, display asleep | draws nothing, sound goes on, comes back at once | chaos |
 | 3.6 | Moved to another display, that display unplugged | same shape, keeps playing | logic: `another display`; **open** with two real displays |
 | 3.7 | Lid closed, Mac asleep and awake again | game and cameras return alone | **open** |
@@ -60,7 +60,7 @@ order and checks after each that everything on this page still holds.
 | 4.7 | Locked | the mouse cannot move it, clicks go to the game | life |
 | 4.8 | A second capture card as a camera | never opened as the game | life; card |
 | 4.9 | The camera helper crashes | back in seconds, the game notices nothing | hand 2026-12-25 |
-| 4.11 | Disconnect tapped on the iPhone | it goes off, its place closes, nothing jumps in; it comes back only when the person adds or shows it | life: `two iPhones: Disconnect means off, one at a time, Pause waits, nothing turns itself on`; **open** by hand |
+| 4.11 | Disconnect tapped on the iPhone | it goes off, its place closes, nothing jumps in; it comes back only when the person adds or shows it | life: `two iPhones: Disconnect means off, one at a time, Pause waits, nothing turns itself on`; hand 2026-12-25: a real iPhone went away, was switched off, and nothing jumped in or started again |
 | 4.12 | Two iPhones near one Mac | one runs, the other says why not; choosing one switches the other off | life: the same |
 | 4.13 | Pause and Resume tapped on the iPhone, a minute or an hour later | waits, gives up its place, returns to it | life: the same; **open** by hand |
 | 4.14 | iPhone carried out of reach and back; near only later; app opened again | never turns itself on while someone may be streaming | life: the same |
@@ -81,14 +81,14 @@ order and checks after each that everything on this page still holds.
 | 5.8 | Colours | the same as the player's | pixels: `the stream window` |
 | 5.9 | The display with the stream window is unplugged | it moves to one that is there | **open** with two real displays |
 | 5.10 | OBS itself takes the window, with the game's sound | works | **open** (measured only with the system's window capture, which OBS uses) |
-| 5.11 | Switched on while the game is in full screen | nothing jumps | **open** |
+| 5.11 | Switched on while the game is in full screen | the game stays in front, whole and smooth | stories: `only for viewers switched on in full screen: the game stays in front, whole and smooth` |
 
 ## 6. Speed, heat, long evenings
 
 | # | Situation | What must happen | Held by |
 |---|---|---|---|
 | 6.1 | Real GTA 6, three real cameras, stream window, live capture of it, all at once | as smooth as without | hand 2026-12-25: 59.1 to 59.9 shown, 0 dropped, no sound break, no heat |
-| 6.2 | Processor, graphics, memory, delay | inside `tests/budgets.json` | perf |
+| 6.2 | Processor, graphics, memory, delay | inside `tests/budgets.json`, with and without the stream window, also from 4K | perf |
 | 6.3 | Slow or hot Mac | does less instead of stuttering | logic: `governor`; perf |
 | 6.4 | Hours | memory does not grow, sound without a gap | hand 2026-12-25: 25 minutes; **open** for hours |
 | 6.5 | Stream window opened and closed all evening | nothing stays in memory | life: `stream windows opened and closed, none stays in memory` |

@@ -68,7 +68,7 @@ def static():
     note("static", "every situation in the test plan is held by a test, a hand or is called open", bool(rows) and not loose, "; ".join(loose)[:400] or f"{len(rows)} situations, {sum('open' in r[3] for r in rows)} with something still open")
     version = (ROOT / "VERSION").read_text().strip()
     note("static", "the version is in the changelog", f"## {version}" in (ROOT / "CHANGELOG.md").read_text(), version)
-    links = [f"{p.relative_to(ROOT)} -> {l}" for p, t in text.items() if p.suffix == ".md" for l in re.findall(r"\]\((?!https?:|#|mailto:)([^)#]+)", t) if not (p.parent / l).exists()]
+    links = [f"{p.relative_to(ROOT)} -> {l}" for p, t in text.items() if p.suffix == ".md" for l in re.findall(r"\]\((?!https?:|#|mailto:)([^)#]+)", t) + re.findall(r'src(?:set)?="(?!https?:)([^"]+)"', t) if not (p.parent / l).exists()]
     note("static", "links in the documents work", not links, ", ".join(links)[:300])
     note("static", "a test longer than a minute never blocks the screen", "if seconds <= 60 { window.level = .floating" in text[ROOT / "Sources" / "Mac" / "App.swift"])
     old = [str(p.relative_to(ROOT)) for p, t in text.items() if ("Sources" in p.parts or "tools" in p.parts or p.name in {"README.md", "AGENTS.md"}) and re.search(r"Silicon ?Capture(?! Development|[)]?[.]app.*before 0[.]4)", t)]
@@ -158,8 +158,9 @@ STORIES = [
     ("camera left, game right: the game is whole and as smooth", "--sim ps5 --cameras 2 --split left", 8, lambda r: r["cameras"] == "2 over, 2 on" and 0.25 < r["area"][0] < 0.35 and r["shown"] > 57 and r["dropped"] < 1),
     ("only for viewers: the player's game is clean and as smooth", "--sim ps5 --cameras 2 --split left --viewers", 8, lambda r: r["cameras"] == "2 over, 2 on" and r["area"] == [0, 0, 1, 1] and r["shown"] > 57 and r["dropped"] < 1),
     ("only for viewers, cameras beside the game: the player keeps the whole game", "--sim ps5 --cameras 2 --split left --viewers", 5, lambda r: r["cameras"] == "2 over, 2 on" and r["area"] == [0, 0, 1, 1] and r["viewers"] and r["phase"] == "playing"),
+    ("only for viewers switched on in full screen: the game stays in front, whole and smooth", "--sim ps5 --full --cameras 2 --split left --stream-shown --viewers-after 5", 12, lambda r: r["full"] and r["viewers"] and r["inFront"] and r["area"] == [0, 0, 1, 1] and r["shown"] > 55),
     ("closing the game ends everything, also with a stream window open", "--sim ps5 --cameras 2 --viewers --close 3", 12, lambda r: r["ended"] and r["seconds"] < 6),
-    ("every button and key does its job when pressed", "--sim usb2 --press", 9, lambda r: r["pressed"] == "full, mute, sound on, motion off, motion 60, motion most, options, key m, key i, key 1, close"),
+    ("every button and key does its job when pressed", "--sim usb2 --press", 9, lambda r: r["pressed"] == "full, mute, sound on, motion off, motion 60, motion most, options, key m, full, key i, key 1, close"),
     ("window dragged through sixty sizes", "--sim ps5 --resize", 9, lambda r: r["phase"] == "playing" and r["shown"] > 45),
 ] + [(f"broken frames and odd sound, kind {k}", f"--sim ps5 --strange {k}", 6, lambda r: r["phase"] == "playing" and r["shown"] > 20) for k in range(7)]
 
@@ -279,7 +280,8 @@ def card():
         first = pool.submit(run, 7); time.sleep(2.5); second = run(16) or {}; first = first.result() or {}
         note("card", "another app holds the card: says so, then plays alone", bool(second.get("sawBusy")) and second["phase"] == "playing" and first.get("dropped") == 0, f"said so: {second.get('sawBusy')}, then {second.get('phase')}")
     c = run(9, "--sim", "ps5", "--live-camera", r["card"]) or {}
-    note("card", "a real device as a camera over a simulated game", c.get("cameras") == "1 over, 1 on" and c.get("dropped") == 0, f"{c.get('cameras')}, game {c.get('shown', 0):.0f} shown")
+    dark = r["brightest"] < 27  # with the console off it must be named black and give up its place
+    note("card", "a real device as a camera over a simulated game", (c.get("cameraWords") == ["Black picture: is its lens covered?"] and c["cameras"].startswith("0 over") if dark else c.get("cameras") == "1 over, 1 on") and c.get("dropped") == 0, f"{c.get('cameras')}, {c.get('cameraWords')}, game {c.get('shown', 0):.0f} shown")
     if r["brightest"] < 27: note("card", "a game on the screen", None, "the card sends black: no console connected, or HDCP is on")
     else: note("card", "a game on the screen", r["shown"] > 55, f"{r['new']:.0f} new a second, {r['shown']:.0f} shown, {r['delay50']:.0f} ms")
 

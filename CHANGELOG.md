@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.6
+
+- Tests only: switching to "Only for viewers" in full screen, `F` from any window, the cost of the stream window, a card whose console is off as a camera.
+
 ## 0.9.5
 
 - Disconnect on the iPhone means off: its place closes, the others adjust, and it stays off until you add or show it again. Before, the app started it again, and with two iPhones they took turns.

@@ -181,7 +181,7 @@ We would rather say it here than have you find out:
 
 - It was built and measured on one Mac (M3 Pro, macOS 15) with one card and one console, a PlayStation 5. Other consoles, other chips, macOS 14 and 26, and 4K cards should work, and the tests imitate them, but nobody has seen them.
 - The stream was measured with the same system capture that OBS uses, not yet with OBS itself.
-- Two displays, and hours without a break.
+- Two displays, a Mac that sleeps in the middle of a game, and many hours without a break.
 
 [Every situation we thought of, and what holds it](docs/TEST_PLAN.md). If you have another Mac or card, tell us how it went.
 

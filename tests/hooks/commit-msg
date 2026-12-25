@@ -1,0 +1,3 @@
+#!/bin/zsh
+# The owner's rule for public repositories: no attribution lines and no session links in commit messages.
+if grep -qiE '^(co-authored-by|claude-session):|claude\.ai/code' "$1"; then echo "commit refused: no Co-Authored-By and no session links here"; exit 1; fi

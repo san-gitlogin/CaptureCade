@@ -1,218 +1,288 @@
 {
- "app": {
-  "GTA 6 case: 30 fps game, 1080p60 card": {
-   "args": "--sim ps5",
-   "seconds": 12,
-   "budget": {
-    "shown": [
-     ">",
-     58.5
-    ],
-    "dropped": [
-     "<",
-     0
-    ],
-    "delay50": [
-     "<",
-     54
-    ],
-    "wait95": [
-     "<",
-     3
-    ],
-    "soundGaps": [
-     "<",
-     0
-    ],
-    "cpu": [
-     "<",
-     12
-    ],
-    "gpu": [
-     "<",
-     22
-    ],
-    "mem": [
-     "<",
-     240
-    ],
-    "growth": [
-     "<",
-     8
-    ],
-    "uneven": [
-     "<",
-     4
-    ]
-   }
+  "app": {
+    "GTA 6 case: 30 fps game, 1080p60 card": {
+      "args": "--sim ps5",
+      "seconds": 12,
+      "budget": {
+        "shown": [
+          ">",
+          58.5
+        ],
+        "dropped": [
+          "<",
+          0
+        ],
+        "delay50": [
+          "<",
+          54
+        ],
+        "wait95": [
+          "<",
+          3
+        ],
+        "soundGaps": [
+          "<",
+          0
+        ],
+        "cpu": [
+          "<",
+          20
+        ],
+        "gpu": [
+          "<",
+          22
+        ],
+        "mem": [
+          "<",
+          240
+        ],
+        "growth": [
+          "<",
+          8
+        ],
+        "uneven": [
+          "<",
+          4
+        ]
+      }
+    },
+    "60 fps game": {
+      "args": "--sim ps5 --game 60",
+      "seconds": 10,
+      "budget": {
+        "shown": [
+          ">",
+          58.5
+        ],
+        "dropped": [
+          "<",
+          0
+        ],
+        "delay50": [
+          "<",
+          36
+        ],
+        "wait95": [
+          "<",
+          3
+        ],
+        "cpu": [
+          "<",
+          20
+        ],
+        "uneven": [
+          "<",
+          3
+        ]
+      }
+    },
+    "60 Hz screen timing": {
+      "args": "--sim ps5 --slowscreen",
+      "seconds": 10,
+      "budget": {
+        "shown": [
+          ">",
+          58.5
+        ],
+        "dropped": [
+          "<",
+          0
+        ],
+        "delay50": [
+          "<",
+          56
+        ]
+      }
+    },
+    "4K60 card": {
+      "args": "--sim 4k",
+      "seconds": 10,
+      "budget": {
+        "shown": [
+          ">",
+          58
+        ],
+        "dropped": [
+          "<",
+          0
+        ],
+        "delay50": [
+          "<",
+          50
+        ],
+        "mem": [
+          "<",
+          340
+        ]
+      }
+    },
+    "120 pictures a second": {
+      "args": "--sim ps5 --game 60 --fill 2",
+      "seconds": 10,
+      "budget": {
+        "shown": [
+          ">",
+          114
+        ],
+        "dropped": [
+          "<",
+          2
+        ],
+        "uneven": [
+          "<",
+          1
+        ]
+      }
+    },
+    "a slow graphics chip (13 times the motion work)": {
+      "args": "--sim ps5 --burden 12",
+      "seconds": 14,
+      "budget": {
+        "shown": [
+          ">",
+          56
+        ],
+        "dropped": [
+          "<",
+          4
+        ],
+        "level": [
+          ">",
+          1
+        ],
+        "uneven": [
+          "<",
+          5
+        ]
+      }
+    },
+    "120 on a slow graphics chip: settles on a clean 60": {
+      "args": "--sim ps5 --game 60 --fill 2 --burden 14",
+      "seconds": 16,
+      "budget": {
+        "shown": [
+          ">",
+          57
+        ],
+        "dropped": [
+          "<",
+          1
+        ]
+      }
+    },
+    "slow graphics chip, Lowest delay": {
+      "args": "--sim ps5 --burden 13 --quick",
+      "seconds": 14,
+      "budget": {
+        "shown": [
+          ">",
+          56
+        ],
+        "dropped": [
+          "<",
+          1
+        ],
+        "delay50": [
+          "<",
+          48
+        ]
+      }
+    },
+    "three cameras over 120 pictures a second": {
+      "args": "--sim ps5 --game 60 --fill 2 --cameras 3",
+      "seconds": 10,
+      "budget": {
+        "shown": [
+          ">",
+          114
+        ],
+        "dropped": [
+          "<",
+          1
+        ],
+        "uneven": [
+          "<",
+          2
+        ],
+        "mem": [
+          "<",
+          420
+        ]
+      }
+    },
+    "streaming: two cameras in the stream window, in view": {
+      "args": "--sim ps5 --cameras 2 --split right --viewers --stream-shown",
+      "seconds": 12,
+      "budget": {
+        "shown": [
+          ">",
+          58.5
+        ],
+        "dropped": [
+          "<",
+          0
+        ],
+        "uneven": [
+          "<",
+          4
+        ],
+        "cpu": [
+          "<",
+          32
+        ],
+        "mem": [
+          "<",
+          420
+        ],
+        "growth": [
+          "<",
+          12
+        ]
+      }
+    },
+    "streaming from a 4K60 card": {
+      "args": "--sim 4k --cameras 2 --viewers --stream-shown",
+      "seconds": 10,
+      "budget": {
+        "shown": [
+          ">",
+          58
+        ],
+        "dropped": [
+          "<",
+          0
+        ],
+        "mem": [
+          "<",
+          520
+        ]
+      }
+    },
+    "about as slow as an M1 (4 times the motion work), with cameras and the stream window": {
+      "args": "--sim ps5 --burden 3 --cameras 2 --split right --viewers --stream-shown",
+      "seconds": 12,
+      "budget": {
+        "shown": [
+          ">",
+          58.5
+        ],
+        "dropped": [
+          "<",
+          0
+        ],
+        "uneven": [
+          "<",
+          5
+        ],
+        "level": [
+          "<",
+          1
+        ]
+      }
+    }
   },
-  "60 fps game": {
-   "args": "--sim ps5 --game 60",
-   "seconds": 10,
-   "budget": {
-    "shown": [
-     ">",
-     58.5
-    ],
-    "dropped": [
-     "<",
-     0
-    ],
-    "delay50": [
-     "<",
-     36
-    ],
-    "wait95": [
-     "<",
-     3
-    ],
-    "cpu": [
-     "<",
-     12
-    ],
-    "uneven": [
-     "<",
-     3
-    ]
-   }
-  },
-  "60 Hz screen timing": {
-   "args": "--sim ps5 --slowscreen",
-   "seconds": 10,
-   "budget": {
-    "shown": [
-     ">",
-     58.5
-    ],
-    "dropped": [
-     "<",
-     0
-    ],
-    "delay50": [
-     "<",
-     56
-    ]
-   }
-  },
-  "4K60 card": {
-   "args": "--sim 4k",
-   "seconds": 10,
-   "budget": {
-    "shown": [
-     ">",
-     58
-    ],
-    "dropped": [
-     "<",
-     0
-    ],
-    "delay50": [
-     "<",
-     50
-    ],
-    "mem": [
-     "<",
-     340
-    ]
-   }
-  },
-  "120 pictures a second": {
-   "args": "--sim ps5 --game 60 --fill 2",
-   "seconds": 10,
-   "budget": {
-    "shown": [
-     ">",
-     114
-    ],
-    "dropped": [
-     "<",
-     2
-    ],
-    "uneven": [
-     "<",
-     1
-    ]
-   }
-  },
-  "a slow graphics chip (13 times the motion work)": {
-   "args": "--sim ps5 --burden 12",
-   "seconds": 14,
-   "budget": {
-    "shown": [
-     ">",
-     56
-    ],
-    "dropped": [
-     "<",
-     4
-    ],
-    "level": [
-     ">",
-     1
-    ],
-    "uneven": [
-     "<",
-     5
-    ]
-   }
-  },
-  "120 on a slow graphics chip: settles on a clean 60": {
-   "args": "--sim ps5 --game 60 --fill 2 --burden 14",
-   "seconds": 16,
-   "budget": {
-    "shown": [
-     ">",
-     57
-    ],
-    "dropped": [
-     "<",
-     1
-    ]
-   }
-  },
-  "slow graphics chip, Lowest delay": {
-   "args": "--sim ps5 --burden 13 --quick",
-   "seconds": 14,
-   "budget": {
-    "shown": [
-     ">",
-     56
-    ],
-    "dropped": [
-     "<",
-     1
-    ],
-    "uneven": [
-     "<",
-     8
-    ]
-   }
-  },
-  "three cameras over 120 pictures a second": {
-   "args": "--sim ps5 --game 60 --fill 2 --cameras 3",
-   "seconds": 10,
-   "budget": {
-    "shown": [
-     ">",
-     114
-    ],
-    "dropped": [
-     "<",
-     1
-    ],
-    "uneven": [
-     "<",
-     2
-    ],
-    "mem": [
-     "<",
-     420
-    ]
-   }
+  "race": {
+    "behindApple": 2.5,
+    "p95": 18
   }
- },
- "race": {
-  "behindApple": 2.5,
-  "p95": 18
- }
 }
