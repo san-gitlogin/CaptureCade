@@ -98,7 +98,7 @@ second window, *CaptureCade Stream*, shows it with your cameras.
 </tr>
 </table>
 
-1. Move the mouse over the game, click the camera button, then **Add Camera**: the Mac's own, an iPhone, a webcam. Up to four.
+1. Move the mouse over the game, click the camera button, then **Add Camera**: the Mac's own, an iPhone, a webcam. Up to four, one of them an iPhone.
 2. In the same menu, choose **Only for Viewers**.
 3. In OBS (macOS 13 or later), add **macOS Screen Capture**, method **Window Capture**, window **CaptureCade Stream**. OBS can take the sound with it.
 
@@ -170,6 +170,7 @@ which nobody has yet run on a real iPad.
 | No sound | Unplug every cable from the card, its power too, for ten seconds. Then look in System Settings, Privacy & Security, Microphone |
 | Left and right are swapped | Options, *Swap left and right sound* |
 | A camera is missing | The menu bar panel says why, for example "Black picture: is its lens covered?" |
+| An iPhone went off | You tapped Disconnect on it, or it went out of reach. Click its eye in the menu bar panel. A Mac takes one iPhone at a time |
 | Anything else | Help, *Show Log in Finder*, and [open an issue](https://github.com/san-gitlogin/CaptureCade/issues) with it. It holds names of devices and numbers, never pictures |
 
 ---

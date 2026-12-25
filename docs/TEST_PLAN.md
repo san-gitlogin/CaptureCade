@@ -60,6 +60,11 @@ order and checks after each that everything on this page still holds.
 | 4.7 | Locked | the mouse cannot move it, clicks go to the game | life |
 | 4.8 | A second capture card as a camera | never opened as the game | life; card |
 | 4.9 | The camera helper crashes | back in seconds, the game notices nothing | hand 2026-12-25 |
+| 4.11 | Disconnect tapped on the iPhone | it goes off, its place closes, nothing jumps in; it comes back only when the person adds or shows it | life: `two iPhones: Disconnect means off, one at a time, Pause waits, nothing turns itself on`; **open** by hand |
+| 4.12 | Two iPhones near one Mac | one runs, the other says why not; choosing one switches the other off | life: the same |
+| 4.13 | Pause and Resume tapped on the iPhone, a minute or an hour later | waits, gives up its place, returns to it | life: the same; **open** by hand |
+| 4.14 | iPhone carried out of reach and back; near only later; app opened again | never turns itself on while someone may be streaming | life: the same |
+| 4.15 | The Mac sleeps with an iPhone running | comes back alone, nobody ended it | life |
 | 4.10 | The same camera also used by OBS or FaceTime | both get it | **open** |
 
 ## 5. Streaming

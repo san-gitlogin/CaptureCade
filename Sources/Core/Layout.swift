@@ -23,6 +23,8 @@ struct CameraLook: Codable, Equatable, Identifiable {
   var soft = 0.0
   /// Which edges fade: 1 left, 2 top, 4 right, 8 bottom.
   var sides = 15
+  /// An iPhone. Remembered, because that must be known before it is near.
+  var phone = false
   init(id: String, name: String) { self.id = id; self.name = name }
 
   // Settings written by an older or newer version still open: what is missing keeps its default.
@@ -30,7 +32,7 @@ struct CameraLook: Codable, Equatable, Identifiable {
     let c = try d.container(keyedBy: CodingKeys.self); id = try c.decode(String.self, forKey: .id); name = try c.decode(String.self, forKey: .name)
     func v<T: Decodable>(_ k: CodingKeys, _ or: T) -> T { (try? c.decodeIfPresent(T.self, forKey: k)) ?? or }
     x = v(.x, 0.5); y = v(.y, 0.5); width = v(.width, 0.24); shape = v(.shape, .wide); edge = v(.edge, .none); corner = v(.corner, 0.12); opacity = v(.opacity, 1); mirror = v(.mirror, false); shadow = v(.shadow, true)
-    zoom = v(.zoom, 1); panX = v(.panX, 0); panY = v(.panY, 0); hidden = v(.hidden, false); locked = v(.locked, false); apart = v(.apart, false); soft = v(.soft, 0); sides = v(.sides, 15); aspect = v(.aspect, 16.0 / 9); self = Layout.kept(self, ratio: nil) // the game's shape is not known yet: only what no shape allows is put right
+    zoom = v(.zoom, 1); panX = v(.panX, 0); panY = v(.panY, 0); hidden = v(.hidden, false); locked = v(.locked, false); apart = v(.apart, false); soft = v(.soft, 0); sides = v(.sides, 15); phone = v(.phone, false); aspect = v(.aspect, 16.0 / 9); self = Layout.kept(self, ratio: nil) // the game's shape is not known yet: only what no shape allows is put right
   }
 }
 
@@ -94,7 +96,7 @@ enum Layout {
     var n = kept(c, ratio: ratio); let col = s.rawValue % 3, row = s.rawValue / 3, hw = n.width / 2, hh = height(n, ratio) / 2, my = margin * ratio
     n.x = [margin + hw, 0.5, 1 - margin - hw][col]; n.y = [my + hh, 0.5, 1 - my - hh][row]; return kept(n, ratio: ratio) }
   /// Its look as it was at first, in the place where it is.
-  static func fresh(_ c: CameraLook) -> CameraLook { var n = CameraLook(id: c.id, name: c.name); n.x = c.x; n.y = c.y; n.apart = c.apart; return kept(n) }
+  static func fresh(_ c: CameraLook) -> CameraLook { var n = CameraLook(id: c.id, name: c.name); n.x = c.x; n.y = c.y; n.apart = c.apart; n.phone = c.phone; return kept(n) }
   /// A new camera goes to the first corner that is free.
   static func welcome(_ c: CameraLook, among o: [CameraLook], ratio: Double = 16.0 / 9) -> CameraLook {
     let unit = CGRect(x: 0, y: 0, width: ratio, height: 1), taken = o.filter { !$0.hidden && !$0.apart }.map { frame($0, in: unit) }
@@ -156,6 +158,20 @@ enum Layout {
   /// Which devices may be laid over the game. Never the card the game comes from; a second capture card is fine, many use one for a big camera.
   static func offered(_ all: [Card], game: String?, used: Set<String>) -> [Card] {
     let cards = all.filter { $0.kind == .card }; return all.filter { c in c.id != game && !used.contains(c.id) && !(c.kind == .card && cards.count < 2) } }
+}
+
+/// What an iPhone going away means. macOS never says why, and a moment later it lists the phone again as if nothing had
+/// happened. Starting it then would undo what the person just did on the phone.
+struct PhoneManners {
+  /// Seconds of real pictures since it was last switched on, and until when it may still come back alone.
+  private(set) var played = 0; private var until = 0
+  static let patience = 60, sure = 3
+  /// The person switched it on, opened the app, or woke the Mac.
+  mutating func asked(at s: Int) { played = 0; until = s + PhoneManners.patience }
+  mutating func picture() { played += 1 }
+  /// True: it was running and went away, so someone ended it. False: it was still starting, or the Mac slept; macOS also drops phones for a moment while it switches between two.
+  func ended(at s: Int) -> Bool { played >= PhoneManners.sure }
+  func mayReturn(at s: Int) -> Bool { s <= until }
 }
 
 /// Watches what a camera really delivers, once a second. "Running" is only what the system claims.

@@ -5,6 +5,8 @@ struct Card: Equatable, Identifiable {
   let id: String, name: String
   var vendor = 0, product = 0
   var isPhoneOrBuiltIn = false, isVirtual = false
+  /// An iPhone used as a camera, and whether it is paused there. A Mac takes the picture of one iPhone at a time.
+  var isPhone = false, isPaused = false
   enum Kind { case card, unsure, never }
 
   /// macOS offers iPhones, webcams and virtual cameras in the same list as capture cards.

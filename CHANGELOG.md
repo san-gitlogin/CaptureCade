@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.5
+
+- Disconnect on the iPhone means off: its place closes, the others adjust, and it stays off until you add or show it again. Before, the app started it again, and with two iPhones they took turns.
+- One iPhone at a time, because a Mac takes the picture of only one: showing one switches the other off, and the menu says "instead of". The second one no longer sits there black and blamed for a covered lens.
+- Pause on the iPhone waits for Resume, however long. An iPhone that went out of reach or came near later never turns itself on.
+
 ## 0.9.4
 
 - Ready to be given to others: a disk image, first-start steps, a new README with photographs of the real app and a made-up game.

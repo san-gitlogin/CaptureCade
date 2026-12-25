@@ -83,13 +83,27 @@ final class PretendFeed: Feed {
 
 /// The streamer's cameras: which there are, how each looks, and what can be done to them. Nothing opens before it is added.
 final class Cameras: ObservableObject {
-  enum State: Equatable { case off, starting, on, gone, trouble, denied, black
-    var word: String { switch self { case .off: "Off"; case .starting: "Starting…"; case .on: "On"; case .gone: "Not connected"; case .trouble: "No picture, trying again"; case .denied: "Camera access is off"; case .black: "Black picture: is its lens covered?" } }
+  enum State: Equatable { case off, starting, on, gone, trouble, denied, black, paused
+    var word: String { switch self { case .off: "Off"; case .starting: "Starting…"; case .on: "On"; case .gone: "Not connected"; case .trouble: "No picture, trying again"; case .denied: "Camera access is off"; case .black: "Black picture: is its lens covered?"; case .paused: "Paused on the iPhone" } }
+    /// Something the person may want to do something about.
+    var bad: Bool { [.gone, .trouble, .denied, .black].contains(self) }
     /// Has something to show. The others give up their place until they do; a stream should not show an empty box.
     var showable: Bool { self == .on || self == .starting } }
+  /// Why an iPhone was switched off without a click here. It stays off until the person wants it again.
+  enum Rest: String { case ended, silent, other, near
+    var word: String { switch self { case .ended: "Disconnected"; case .silent: "Off: no picture came"; case .other: "Off: one iPhone at a time"; case .near: "Nearby, off" } }
+    var help: String { switch self { case .ended: "It was disconnected on the iPhone, or went out of reach. Show it to use it again. If it does not start, connect it by cable once."; case .silent: "The iPhone sent no more pictures. Show it to try again."
+      case .other: "A Mac takes the picture of one iPhone at a time. Show this one, and the other goes off."; case .near: "It came back later. Nothing turns itself on while you may be streaming: show it when you want it." } } }
   @Published private(set) var looks: [CameraLook] = [] // the last is in front
   @Published private(set) var states: [String: State] = [:]
   @Published private(set) var free: [Card] = []
+  @Published private(set) var rests: [String: Rest] = [:]
+  private var manners: [String: PhoneManners] = [:], dozing = false, near = Set<String>()
+  /// What the lists say about a camera.
+  func word(_ c: CameraLook) -> String { if c.hidden || !shown { return c.hidden ? rests[c.id]?.word ?? State.off.word : State.off.word }; let s = states[c.id] ?? .starting; return s == .on && c.apart ? "In its own window" : s == .trouble && c.phone ? "No picture right now" : s.word }
+  /// For tests: seconds an iPhone has really played since someone switched it on.
+  func played(_ id: String) -> Int { manners[id]?.played ?? 0 }
+  func help(_ c: CameraLook) -> String { c.hidden ? rests[c.id]?.help ?? "" : "" }
   /// Over the game, or in fixed places beside it.
   @Published private(set) var split = Layout.Split.over
   private(set) var share = Layout.usualShare
@@ -102,7 +116,7 @@ final class Cameras: ObservableObject {
   func divide(_ v: Double, done: Bool) { share = v; if done { keepSplit() }; changed() }
   private func keepSplit() { store?.set(split.rawValue, forKey: "cameraSplit"); store?.set(share, forKey: "cameraShare") }
   func nextSplit() { let a = Layout.Split.allCases.filter { $0 != .sides || looks.filter { !$0.hidden && !$0.apart }.count > 1 }; snap(a[((a.firstIndex(of: split) ?? -1) + 1) % a.count]) }
-  @Published var shown = true { didSet { if shown != oldValue { sync() } } }
+  @Published var shown = true { didSet { if shown != oldValue { if shown { askAgain() }; sync() } } }
   private(set) var feeds: [String: Feed] = [:]
   /// False in tests: then nothing asks for permission, writes the log or listens to the Mac's own devices.
   private let real: Bool
@@ -124,33 +138,62 @@ final class Cameras: ObservableObject {
   /// Every camera this Mac knows: built in, an iPhone, a webcam, a capture card. Only lists them; none is opened.
   static let finder = AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInWideAngleCamera, .continuityCamera, .external], mediaType: .video, position: .unspecified)
   static func connected() -> [Card] {
-    finder.devices.filter { !$0.isSuspended }.map { d in
-      let (v, p) = Card.ids(from: d.modelID); var c = Card(id: d.uniqueID, name: d.localizedName, vendor: v, product: p); c.isPhoneOrBuiltIn = d.isContinuityCamera || d.manufacturer == "Apple Inc." || d.deviceType == .builtInWideAngleCamera; c.isVirtual = d.transportType == 0x76697274; return c } }
-  func begin() { reserve(Set(looks.map(\.id))); refresh(); sync()
+    finder.devices.filter { !$0.isSuspended || $0.isContinuityCamera }.map { d in // a closed MacBook's own camera is asleep; an iPhone is paused by its owner
+      let (v, p) = Card.ids(from: d.modelID); var c = Card(id: d.uniqueID, name: d.localizedName, vendor: v, product: p); c.isPhoneOrBuiltIn = d.isContinuityCamera || d.manufacturer == "Apple Inc." || d.deviceType == .builtInWideAngleCamera; c.isVirtual = d.transportType == 0x76697274; c.isPhone = d.isContinuityCamera; c.isPaused = d.isSuspended; return c } }
+  func begin() { reserve(Set(looks.map(\.id))); askAgain(); refresh(); onePhone(); sync()
     let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.watch() }; RunLoop.main.add(t, forMode: .common); timer = t
-    if real { eyes = Cameras.finder.observe(\.devices) { [weak self] _, _ in DispatchQueue.main.async { self?.refresh() } } } } // an iPhone that comes near announces itself
-  func end() { timer?.invalidate(); timer = nil; eyes = nil; for id in feeds.keys { halt(id) } }
+    if real { eyes = Cameras.finder.observe(\.devices) { [weak self] _, _ in DispatchQueue.main.async { self?.refresh() } }
+      // The list alone is not enough: a disconnected iPhone is back in it within the same second.
+      ears.append(NotificationCenter.default.addObserver(forName: AVCaptureDevice.wasDisconnectedNotification, object: nil, queue: .main) { [weak self] n in if let d = n.object as? AVCaptureDevice { self?.left(d.uniqueID) } })
+      let w = NSWorkspace.shared.notificationCenter; ears.append(w.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in self?.doze(true) }); ears.append(w.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.doze(false) }) } }
+  private var ears: [NSObjectProtocol] = []
+  /// The Mac sleeps or wakes: iPhones that vanish now were not ended by anyone.
+  func doze(_ on: Bool) { dozing = on; if !on { askAgain() } }
+  private func askAgain() { for c in looks where c.phone && !c.hidden { manners[c.id, default: PhoneManners()].asked(at: ticks) } }
+  /// A camera went away. An iPhone that was running was ended by its owner: it goes off and stays off.
+  func left(_ id: String) {
+    guard let c = look(id), !c.hidden, shown, states[id] != .denied else { return }
+    if c.phone, !dozing, manners[id]?.ended(at: ticks) == true { rest(id, .ended) } else if states[id] != .gone { halt(id); states[id] = .gone; changed() } }
+  private func rest(_ id: String, _ why: Rest) { rests[id] = why; if real { Log.write("camera \((looks.firstIndex { $0.id == id } ?? -1) + 1): off, \(why)") }; if let i = looks.firstIndex(where: { $0.id == id }) { looks[i].hidden = true; keep() }; manners[id] = nil; sync() }
+  /// Switching one iPhone on switches the other off. `id` is the one wanted now, otherwise the one in front stays.
+  private func onePhone(_ id: String? = nil) { let on = looks.filter { $0.phone && !$0.hidden }; guard on.count > 1 else { return }; let stay = id ?? on.last { states[$0.id] == .on }?.id ?? on.last!.id
+    for c in on where c.id != stay { rest(c.id, .other) } }
+ // an iPhone that comes near announces itself
+  func end() { timer?.invalidate(); timer = nil; eyes = nil; for e in ears { NotificationCenter.default.removeObserver(e); NSWorkspace.shared.notificationCenter.removeObserver(e) }; ears = []; for id in feeds.keys { halt(id) } }
   private var timer: Timer?, eyes: NSKeyValueObservation?, watches: [String: CameraWatch] = [:], ticks = 0
   /// Once a second: is what we say about each camera still true?
   func watch() {
-    ticks += 1; if real, ticks % 5 == 0, !looks.isEmpty { refresh() } // an iPhone can be set to pause without a word
+    ticks += 1; if real, ticks % 2 == 0, !looks.isEmpty { refresh() } // an iPhone can be set to pause without a word; one look costs a microsecond
     for (id, f) in feeds { var w = watches[id] ?? CameraWatch(); let d = f.delivered, again = w.second(pictures: d.count, black: d.black); watches[id] = w
-      let now = states[id] ?? .starting; guard now != .gone, now != .denied else { continue }
+      let now = states[id] ?? .starting; guard now != .gone, now != .denied, now != .paused else { continue }
+      if look(id)?.phone == true { // never started again behind its owner's back, once it has played
+        if w.verdict != .silent, d.count > 0 { manners[id, default: PhoneManners()].picture() }
+        else if w.verdict == .silent, manners[id]?.ended(at: ticks) == true || manners[id]?.mayReturn(at: ticks) != true { quiet[id, default: 0] += 1; if quiet[id]! > 15 { quiet[id] = nil; rest(id, .silent) } else if now != .trouble { become(id, .trouble) }; continue }
+        if w.verdict != .silent { quiet[id] = nil } }
       let s: State = w.verdict == .silent ? .trouble : w.verdict == .black ? .black : d.count > 0 ? .on : now; if s != now, !(now == .starting && s == .trouble && d.count == 0 && !again) { become(id, s) }
       if again { f.stop(); f.start() } }
     for id in watches.keys where feeds[id] == nil { watches[id] = nil } }
+  private var quiet: [String: Int] = [:]
   private func become(_ id: String, _ s: State) { states[id] = s; if real { Log.write("camera \((looks.firstIndex { $0.id == id } ?? -1) + 1): \(s.word)") }; changed() }
   /// Something was plugged in or out.
   func refresh() {
     let all = devices(), here = Set(all.map(\.id)); let f = Layout.offered(all, game: game(), used: Set(looks.map(\.id))); if f != free { free = f }
-    for c in looks where !c.hidden { let s = states[c.id]; if !here.contains(c.id), s != .gone, s != .denied { halt(c.id); states[c.id] = .gone; changed() } else if here.contains(c.id), s == .gone { states[c.id] = nil; sync() } }
+    let paused = Set(all.filter { $0.isPhone && $0.isPaused }.map(\.id)); near = here
+    for d in all { if let i = looks.firstIndex(where: { $0.id == d.id }), looks[i].phone != d.isPhone { looks[i].phone = d.isPhone; if d.isPhone { manners[d.id, default: PhoneManners()].asked(at: ticks) }; keep(); onePhone() } } // saved by an older version
+    for c in looks where !c.hidden && shown { let s = states[c.id]
+      if !here.contains(c.id) { if s != .gone, s != .denied { left(c.id) } }
+      else if s == .gone { if c.phone, !dozing, manners[c.id]?.mayReturn(at: ticks) != true { rest(c.id, .near) } else { halt(c.id); states[c.id] = nil; sync() } }
+      else if paused.contains(c.id) { if s != .paused, s != .denied { become(c.id, .paused) } } // its session stays: ending it would take Resume off the iPhone
+      else if s == .paused { watches[c.id] = nil; become(c.id, .starting) } }
   }
+  /// iPhones nearby that are switched off: they can be chosen like a new camera.
+  var resting: [CameraLook] { looks.filter { $0.phone && $0.hidden && near.contains($0.id) } }
   /// Starts what should run and stops what should not. A hidden camera is off, its light too.
   private func sync() {
     for c in looks { let want = shown && !c.hidden
       if want, feeds[c.id] == nil, states[c.id] != .gone, states[c.id] != .denied {
         turn += 1; let mine = turn; turns[c.id] = mine // what a stopped one still says no longer counts
-        let f = make(c.id) { [weak self] s in guard let self, self.turns[c.id] == mine else { return }; if self.states[c.id] != s { self.states[c.id] = s; if self.real { Log.write("camera \((self.looks.firstIndex { $0.id == c.id } ?? -1) + 1): \(s.word)") } }; self.changed() }; feeds[c.id] = f; f.start()
+        let f = make(c.id) { [weak self] s in guard let self, self.turns[c.id] == mine else { return }; if s == .gone { self.left(c.id); return }; if self.states[c.id] == .paused, s != .denied { return }; if self.states[c.id] != s { self.states[c.id] = s; if self.real { Log.write("camera \((self.looks.firstIndex { $0.id == c.id } ?? -1) + 1): \(s.word)") } }; self.changed() }; feeds[c.id] = f; f.start()
       } else if !want { halt(c.id); if states[c.id] != .off { states[c.id] = .off } } }
     for id in feeds.keys where !looks.contains(where: { $0.id == id }) { halt(id); states[id] = nil }
     changed() }
@@ -160,15 +203,15 @@ final class Cameras: ObservableObject {
 
   func add(_ d: Card) {
     guard looks.count < Layout.most, !looks.contains(where: { $0.id == d.id }) else { return }
-    func go() { shown = true; looks.append(Layout.welcome(CameraLook(id: d.id, name: d.name), among: looks, ratio: ratio())); reserve(Set(looks.map(\.id))); states[d.id] = nil; keep(); refresh(); sync(); Log.write("camera added, \(looks.count) now") }
+    func go() { shown = true; var n = CameraLook(id: d.id, name: d.name); n.phone = d.isPhone; if n.phone { manners[d.id, default: PhoneManners()].asked(at: ticks); for c in looks where c.phone && !c.hidden { rest(c.id, .other) } }; looks.append(Layout.welcome(n, among: looks, ratio: ratio())); reserve(Set(looks.map(\.id))); states[d.id] = nil; keep(); refresh(); sync(); Log.write("camera added, \(looks.count) now") }
     if !real { go(); return }
     switch AVCaptureDevice.authorizationStatus(for: .video) { case .authorized: go()
       case .notDetermined: AVCaptureDevice.requestAccess(for: .video) { ok in DispatchQueue.main.async { if ok { go() } } }
       default: go(); states[d.id] = .denied; changed() } }
-  func remove(_ id: String) { looks.removeAll { $0.id == id }; reserve(Set(looks.map(\.id))); keep(); sync(); refresh() }
+  func remove(_ id: String) { rests[id] = nil; manners[id] = nil; looks.removeAll { $0.id == id }; reserve(Set(looks.map(\.id))); keep(); sync(); refresh() }
   func look(_ id: String) -> CameraLook? { looks.first { $0.id == id } }
   /// `done` is false while the mouse is still dragging: nothing is saved then.
-  func set(_ c: CameraLook, done: Bool = true) { guard let i = looks.firstIndex(where: { $0.id == c.id }) else { return }; let old = looks[i]; if old != c { looks[i] = c; if old.hidden != c.hidden { if !c.hidden, !shown { shown = true }; sync() } else { changed() } }; if done { keep() } }
+  func set(_ c: CameraLook, done: Bool = true) { guard let i = looks.firstIndex(where: { $0.id == c.id }) else { return }; let old = looks[i]; if old != c { looks[i] = c; if old.hidden != c.hidden { rests[c.id] = nil; if !c.hidden { if c.phone { manners[c.id, default: PhoneManners()].asked(at: ticks); if states[c.id] == .gone, near.contains(c.id) { states[c.id] = nil }; onePhone(c.id) }; if !shown { shown = true } }; sync() } else { changed() } }; if done { keep() } }
   func edit(_ id: String, _ f: (inout CameraLook) -> Void) { guard var c = look(id) else { return }; f(&c); set(Layout.kept(c, ratio: ratio())) }
   /// Slimmer or wider at the same height.
   func reshape(_ id: String, to r: Double) { edit(id) { let h = Layout.height($0, ratio()); $0.shape = .free; $0.aspect = min(max(r, 0.25), 4); $0.width = h * $0.aspect / ratio() } }
@@ -184,6 +227,7 @@ final class Cameras: ObservableObject {
   func menu(for id: String) -> NSMenu {
     let m = NSMenu(); m.autoenablesItems = false; guard let c = look(id) else { return m }; let r = ratio()
     func near(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 0.005 }
+    if c.hidden, let r = rests[id] { m.addItem(Choice(r.word, enabled: false) {}); m.addItem(.separator()) }
     if let s = states[id], !c.hidden, !s.showable, s != .off { m.addItem(Choice(s.word, enabled: false) {}); if s == .denied { m.addItem(Choice("Open System Settings…") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera")!) }) }; m.addItem(.separator()) }
     m.addItem(Choice("Show", on: !c.hidden) { [self] in edit(id) { $0.hidden.toggle() } }); m.addItem(Choice("Lock in Place", on: c.locked) { [self] in edit(id) { $0.locked.toggle() } }); m.addItem(.separator())
     m.addItem(Choice("Adjust…") { [self] in adjust(id) }); m.addItem(sub("Position", Layout.Spot.allCases.map { s in Choice(s.name, on: { let p = Layout.placed(c, s, ratio: r); return near(p.x, c.x) && near(p.y, c.y) }()) { [self] in edit(id) { $0 = Layout.placed($0, s, ratio: r) } } }))
@@ -208,7 +252,9 @@ final class Cameras: ObservableObject {
       for c in cells { let q = NSBezierPath(roundedRect: c.insetBy(dx: 0.75, dy: 0.75), xRadius: 1.5, yRadius: 1.5); if s == .over { NSGraphicsContext.current!.cgContext.setBlendMode(.clear); q.fill(); NSGraphicsContext.current!.cgContext.setBlendMode(.normal) }; q.lineWidth = 1.5; if s != .over { q.stroke() } }; return true }
     i.isTemplate = true; return i }
   func addMenu() -> NSMenu { let m = NSMenu(); m.autoenablesItems = false
-    if looks.count >= Layout.most { m.addItem(Choice("\(Layout.most) cameras is the most", enabled: false) {}) } else if free.isEmpty { m.addItem(Choice("No other camera is connected", enabled: false) {}) } else { for d in free { m.addItem(Choice(d.name) { [self] in add(d) }) } }; return m }
+    let busy = looks.first { $0.phone && !$0.hidden && shown }; func title(_ n: String, _ phone: Bool) -> String { phone && busy != nil ? "\(n), instead of \(busy!.name)" : n }
+    for c in resting { m.addItem(Choice(title(c.name, true)) { [self] in edit(c.id) { $0.hidden = false } }) }
+    if looks.count >= Layout.most { m.addItem(Choice("\(Layout.most) cameras is the most", enabled: false) {}) } else if free.isEmpty, !resting.isEmpty {} else if free.isEmpty { m.addItem(Choice("No other camera is connected", enabled: false) {}) } else { for d in free { m.addItem(Choice(title(d.name, d.isPhone)) { [self] in add(d) }) } }; return m }
   func menu() -> NSMenu {
     let m = NSMenu(); m.autoenablesItems = false; refresh(); let a = NSMenuItem(title: "Add Camera", action: nil, keyEquivalent: ""); a.submenu = addMenu(); m.addItem(a)
     if !looks.isEmpty { m.addItem(.separator()); for c in looks.reversed() { let i = NSMenuItem(title: c.name, action: nil, keyEquivalent: ""); i.submenu = menu(for: c.id); i.state = c.hidden ? .off : .on; m.addItem(i) }; m.addItem(.separator())

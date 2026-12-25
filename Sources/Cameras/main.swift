@@ -7,13 +7,16 @@ import Foundation
 final class Eye: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
   let id: String, news: CameraNews; private let session = AVCaptureSession(), control: DispatchQueue, frames: DispatchQueue; private var wanted = true, waiting = 0, tokens: [NSObjectProtocol] = []; private let lock = NSLock()
   init(_ id: String, _ n: CameraNews) { self.id = id; news = n; control = DispatchQueue(label: "camera \(id)"); frames = DispatchQueue(label: "pictures \(id)", qos: .userInitiated); super.init()
-    for e in [AVCaptureSession.runtimeErrorNotification, AVCaptureSession.wasInterruptedNotification] { tokens.append(NotificationCenter.default.addObserver(forName: e, object: session, queue: nil) { [weak self] _ in self?.stumble() }) } }
-  private func stumble() { news.state(id, "trouble"); control.asyncAfter(deadline: .now() + 2) { [weak self] in guard let self, self.wanted else { return }; self.run() } }
+    for e in [AVCaptureSession.runtimeErrorNotification, AVCaptureSession.wasInterruptedNotification] { tokens.append(NotificationCenter.default.addObserver(forName: e, object: session, queue: nil) { [weak self] _ in self?.stumble() }) }
+    tokens.append(NotificationCenter.default.addObserver(forName: AVCaptureDevice.wasDisconnectedNotification, object: nil, queue: nil) { [weak self] x in guard let self, (x.object as? AVCaptureDevice)?.uniqueID == self.id else { return }; self.phone = self.phone || (x.object as? AVCaptureDevice)?.isContinuityCamera == true; self.news.state(self.id, "gone") }) }
+  /// An iPhone is only ever started because someone asked for it. Trying again by itself would undo a Pause or a Disconnect on the phone.
+  private var phone = false
+  private func stumble() { news.state(id, "trouble"); if phone { return }; control.asyncAfter(deadline: .now() + 2) { [weak self] in guard let self, self.wanted else { return }; self.run() } }
   func start() { control.async { self.run() } }
   private func run() {
     guard AVCaptureDevice.authorizationStatus(for: .video) == .authorized else { news.state(id, "denied"); return } // never asks: only the app itself does
     guard let d = AVCaptureDevice(uniqueID: id) else { news.state(id, "gone"); return }
-    session.beginConfiguration(); session.inputs.forEach(session.removeInput); session.outputs.forEach(session.removeOutput); let o = AVCaptureVideoDataOutput()
+    phone = d.isContinuityCamera; session.beginConfiguration(); session.inputs.forEach(session.removeInput); session.outputs.forEach(session.removeOutput); let o = AVCaptureVideoDataOutput()
     guard let i = try? AVCaptureDeviceInput(device: d), session.canAddInput(i) else { session.commitConfiguration(); stumble(); return }
     session.addInput(i); session.sessionPreset = session.canSetSessionPreset(.hd1280x720) ? .hd1280x720 : .high // a camera beside a game needs no more; the device is not locked, so other apps can use it too
     guard session.canAddOutput(o) else { session.commitConfiguration(); stumble(); return }; session.addOutput(o); o.alwaysDiscardsLateVideoFrames = true

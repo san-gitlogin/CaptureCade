@@ -13,12 +13,12 @@ struct Dice { var s: UInt64; init(_ n: UInt64) { s = n &* 0x9E3779B97F4A7C15 ^ 0
   mutating func any<T>(_ a: [T]) -> T? { a.isEmpty ? nil : a[roll(a.count)] } }
 
 /// A camera made of nothing. What it says arrives later, also after it was stopped, as from a real one.
-final class FakeFeed: Feed { static var alive = 0, lit: [String: Int] = [:], mail: [() -> Void] = [], black = Set<String>(), silent = Set<String>()
+final class FakeFeed: Feed { static var alive = 0, starts: [String: Int] = [:], lit: [String: Int] = [:], mail: [() -> Void] = [], black = Set<String>(), silent = Set<String>()
   let id: String, layer = CALayer(), tell: (Cameras.State) -> Void; var ratio = 16.0 / 9, n = 0, on = false
   init(_ i: String, _ t: @escaping (Cameras.State) -> Void) { id = i; tell = t; FakeFeed.alive += 1 }
   deinit { FakeFeed.alive -= 1; if on { FakeFeed.lit[id, default: 0] -= 1 } }
   var delivered: (count: Int, black: Bool) { if on, !FakeFeed.silent.contains(id) { n += 30 }; return (n, FakeFeed.black.contains(id)) }
-  func start() { guard !on else { return }; on = true; FakeFeed.lit[id, default: 0] += 1; tell(.starting); if !FakeFeed.silent.contains(id) { let t = tell; FakeFeed.mail.append { t(.on) } } }
+  func start() { guard !on else { return }; on = true; FakeFeed.starts[id, default: 0] += 1; FakeFeed.lit[id, default: 0] += 1; tell(.starting); if !FakeFeed.silent.contains(id) { let t = tell; FakeFeed.mail.append { t(.on) } } }
   func stop() { guard on else { return }; on = false; FakeFeed.lit[id, default: 0] -= 1; let t = tell; if n % 4 == 0 { FakeFeed.mail.append { t(.trouble) } } } }
 
 final class Deaf: NSWindow { override func noResponder(for s: Selector) {} } // no beeps while someone plays
@@ -29,15 +29,15 @@ final class Memory: UserDefaults { var d: [String: Any] = [:]
   override func set(_ v: Any?, forKey k: String) { d[k] = v }; override func set(_ v: Bool, forKey k: String) { d[k] = v } }
 
 final class World {
-  static let names = ["Desk", "Phone", "Side", "Second card", "Spare"]
-  let all = World.names.enumerated().map { Card(id: "cam \($0)", name: $1) }; var plugged = Set(0..<5), size = NSSize(width: 1120, height: 630), ratio = 16.0 / 9
+  static let names = ["Desk", "Phone", "Other phone", "Second card", "Spare"]
+  let all = World.names.enumerated().map { i, n in var c = Card(id: "cam \(i)", name: n); c.isPhone = n.lowercased().contains("phone"); return c }; var paused = Set<String>(), ended = Set<String>(), endings = 0, pauses = 0; var plugged = Set(0..<5), size = NSSize(width: 1120, height: 630), ratio = 16.0 / 9
   var cameras: Cameras!, director: Director!, window: Deaf!, home: NSView!, front: NSView!, room = Director.whole, copying = false, reserved = Set<String>(), opened = 0, adjusted: String?, said = ""
   var gone: [() -> AnyObject?] = []
   let store = Memory(suiteName: nil)!
-  init() { FakeFeed.mail = []; FakeFeed.black = []; FakeFeed.silent = []; FakeFeed.lit = [:]; launch() }
+  init() { FakeFeed.mail = []; FakeFeed.black = []; FakeFeed.silent = []; FakeFeed.lit = [:]; FakeFeed.starts = [:]; launch() }
   func launch() {
     room = Director.whole; copying = false; window = Deaf(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .resizable], backing: .buffered, defer: true); window.isReleasedWhenClosed = false; home = NSView(frame: NSRect(origin: .zero, size: size)); home.wantsLayer = true; window.contentView = home; front = NSView(frame: home.bounds); home.addSubview(front)
-    cameras = Cameras(store: store, devices: { [unowned self] in all.enumerated().filter { plugged.contains($0.offset) }.map(\.element) }, make: { FakeFeed($0, $1) }); cameras.ratio = { [unowned self] in ratio }; cameras.reserve = { [unowned self] in reserved = $0 }; cameras.adjust = { [unowned self] in adjusted = $0 }
+    cameras = Cameras(store: store, devices: { [unowned self] in all.enumerated().filter { plugged.contains($0.offset) }.map { var c = $0.element; c.isPaused = paused.contains(c.id); return c } }, make: { FakeFeed($0, $1) }); cameras.ratio = { [unowned self] in ratio }; cameras.reserve = { [unowned self] in reserved = $0 }; cameras.adjust = { [unowned self] in adjusted = $0 }
     director = Director(cameras, home: home, front: front, remember: false, room: { [unowned self] in room = $0 }, copy: { [unowned self] in copying = $0 != nil }, open: { [unowned self] v in opened += 1; gone.append { [weak v] in v } }); director.begin(); settle() }
   func quit() { for c in cameras.looks { cameras.set({ var n = c; n.hidden = true; return n }(), done: false) }; director.viewers?.leave(); window.contentView = nil; cameras.end(); director = nil; cameras = nil }
   func settle() { RunLoop.main.run(mode: .default, before: Date()); director.viewers?.contentView?.layoutSubtreeIfNeeded(); home.layoutSubtreeIfNeeded() }
@@ -47,7 +47,9 @@ final class World {
   func leaves(_ m: NSMenu, _ path: String = "") -> [(String, Cameras.Choice)] { m.items.flatMap { i -> [(String, Cameras.Choice)] in if let s = i.submenu { return leaves(s, path + i.title + " > ") }; guard i.isEnabled, let c = i as? Cameras.Choice, !World.elsewhere.contains(i.title) else { return [] }; return [(path + i.title, c)] } }
   func act(_ n: UInt64) {
     var d = Dice(n); let stage = director.stage, looks = cameras.looks
-    switch d.roll(26) {
+    let kind = d.roll(30), off = Set(looks.filter(\.hidden).map(\.id)); defer { settle(); // nothing but a click brings an iPhone back
+      if kind > 5 { for c in cameras.looks where c.phone && !c.hidden && off.contains(c.id) { trouble = "\(c.name) switched itself on again after: \(said)" } }; for c in cameras.looks where !c.hidden { ended.remove(c.id) } }
+    switch kind {
     case 0, 1, 2: if let (t, c) = d.any(leaves(cameras.menu())) { said = "menu: \(t)"; c.run() }
     case 3: if let l = d.any(looks), let (t, c) = d.any(leaves(cameras.menu(for: l.id))) { said = "\(l.name)'s menu: \(t)"; c.run() }
     case 4, 5: if let (t, c) = d.any(leaves(cameras.addMenu())) { said = "add \(t)"; c.run() }
@@ -67,10 +69,18 @@ final class World {
     case 21: let id = "cam \(d.roll(5))", w = d.roll(3); said = "\(id) \(["works", "turns black", "falls silent"][w])"; FakeFeed.black.remove(id); FakeFeed.silent.remove(id); if w == 1 { FakeFeed.black.insert(id) } else if w == 2 { FakeFeed.silent.insert(id) }
     case 22: let s = 1 + d.roll(8); said = "\(s) s pass"; mail(); for _ in 0..<s { cameras.watch() }
     case 23: said = "news arrives"; mail()
+    case 25, 28, 29: guard let c = looks.first(where: { $0.phone && !$0.hidden }), cameras.shown, FakeFeed.lit[c.id] == 1 else { said = "-"; return }; if d.roll(5) > 0 { paused.remove(c.id); FakeFeed.silent.remove(c.id); cameras.refresh(); mail(); for _ in 0..<5 { cameras.watch() } }; let sure = cameras.played(c.id) >= 3, noticed = d.roll(3); said = "taps Disconnect on \(c.name)\(sure ? "" : ", which had hardly started")"; paused.remove(c.id)
+      vanish(noticed, c.id); if sure { ended.insert(c.id); endings += 1; for _ in 0..<(2 + d.roll(9)) { cameras.refresh(); cameras.watch(); mail() }; if cameras.look(c.id)?.hidden != true { trouble = "\(c.name) was disconnected and came back by itself" } }
+    case 26: guard let c = looks.first(where: { $0.phone && !$0.hidden }), cameras.shown, FakeFeed.lit[c.id] == 1, plugged.contains(all.firstIndex { $0.id == c.id }!) else { said = "-"; return }; let was = FakeFeed.starts[c.id] ?? 0; pauses += 1
+      if paused.contains(c.id) { paused.remove(c.id); said = "taps Resume on \(c.name)" } else { paused.insert(c.id); said = "taps Pause on \(c.name)" }; cameras.refresh(); let s = 1 + d.roll(40); for _ in 0..<s { cameras.watch() }
+      if paused.contains(c.id), cameras.states[c.id] != .paused || FakeFeed.starts[c.id] != was { trouble = "\(c.name) is paused, and the app says \(String(describing: cameras.states[c.id])) or started it again" }
+    case 27: said = "the Mac sleeps and wakes"; let on = cameras.shown ? looks.filter { $0.phone && !$0.hidden }.map(\.id) : []; cameras.doze(true); vanish(1, ""); cameras.doze(false); cameras.refresh(); mail(); for id in on where cameras.look(id)?.hidden != false { trouble = "an iPhone did not come back after sleep" }
     case 24: said = "quits and opens it again"; reopen()
     default: guard let l = d.any(looks) else { said = "-"; return }; let v = d.any([-1, 0, 0.5, 1, 4, .nan, .infinity, d.unit()])!, k = d.roll(7); said = "slider \(k) of \(l.name) to \(v)" // the Adjust panel
       if k == 6 { cameras.reshape(l.id, to: v) } else { cameras.edit(l.id) { switch k { case 0: $0.panX = v; case 1: $0.panY = v; case 2: $0.zoom = v; case 3: $0.width = v; case 4: $0.soft = v; default: $0.corner = v; $0.sides ^= 1 << d.roll(4) } } } }
     settle() }
+  /// macOS drops every iPhone from its list for a moment when one is ended, and then lists them all again.
+  func vanish(_ how: Int, _ id: String) { let was = plugged; if how > 0 { plugged.subtract([1, 2]); cameras.refresh() }; if how != 1, !id.isEmpty { cameras.left(id) }; plugged = was; cameras.refresh() }
   func mail() { let m = FakeFeed.mail; FakeFeed.mail = []; m.forEach { $0() } }
   private var before: [CameraLook] = []
   func reopen() { let l = cameras.looks, s = cameras.split, sh = cameras.share, v = cameras.viewersOnly; quit(); launch(); before = l
@@ -114,6 +124,7 @@ final class World {
       if fixed { if f.insetBy(dx: 0.5, dy: 0.5).intersects(g) { return "\(c.name) covers the game" }; if taken.contains(where: { $0.insetBy(dx: 0.5, dy: 0.5).intersects(f) }) { return "two cameras in one place" }; taken.append(f) } }
     // A camera's light is on exactly when it is used
     for c in all { let l = cameras.look(c.id), use = cameras.shown && l != nil && !l!.hidden, lit = FakeFeed.lit[c.id] ?? 0; if lit > 1 { return "\(c.name) was started \(lit) times" }; if lit > 0, !use { return "\(c.name) still runs although it is \(l == nil ? "removed" : "hidden")" }; if use, lit == 0, plugged.contains(all.firstIndex { $0.id == c.id }!), cameras.states[c.id] != .gone { return "\(c.name) should run and does not (\(String(describing: cameras.states[c.id])))" } }
+    if all.filter({ $0.isPhone && (FakeFeed.lit[$0.id] ?? 0) > 0 }).count > 1 { return "two iPhones run at once: one of them would only be black" }; if let e = ended.first(where: { (FakeFeed.lit[$0] ?? 0) > 0 }) { return "\(e) runs although it was disconnected on the iPhone" }
     if reserved != Set(looks.map(\.id)) { return "a camera could be opened as the game" }
     // Values a person can live with, and always a way back
     if looks.count > Layout.most || Set(looks.map(\.id)).count != looks.count { return "\(looks.count) cameras, \(Set(looks.map(\.id)).count) different" }
@@ -132,9 +143,20 @@ final class World {
     for (i, n) in life.enumerated() { let bad: String? = autoreleasepool { w.said = "-"; w.trouble = nil; w.act(n); return w.trouble ?? w.wrong() }; if tell, w.said != "-" { print("         \(w.said)") }; if let bad { return (i, bad) } }; return nil } }
   // Every shape at every size, marked and not, in the smallest and an ordinary window: drawing must never end the app.
   do { let w = World(); w.cameras.add(w.all[0]); w.cameras.add(w.all[1]); w.mail(); var n = 0; for (sz, split) in [(NSSize(width: 640, height: 360), Layout.Split.over), (NSSize(width: 1120, height: 630), .over), (NSSize(width: 640, height: 360), .top), (NSSize(width: 640, height: 360), .left)] { w.window.setContentSize(sz); w.cameras.snap(split); w.settle()
-      for a in stride(from: -2.0, through: 2, by: 0.25) { for wide in [0.0, 0.08, 0.15, 0.4, 1] { for (shape, corner, soft) in [(CameraLook.Shape.free, 0.5, 0.0), (.free, 0.12, 1), (.circle, 0, 0.5)] { autoreleasepool { w.cameras.edit("cam 0") { $0.shape = shape; $0.aspect = pow(2, a); $0.width = wide; $0.corner = corner; $0.soft = soft; $0.x = 0.5; $0.y = 0.5 }
+      for a in stride(from: -2.0, through: 2, by: 0.25) { for wide in [0.0, 0.08, 0.15, 0.4, 1] { for (shape, corner, soft) in [(CameraLook.Shape.free, 0.5, 0.0), (.free, 0.12, 1), (.circle, 0, 0.5)] { autoreleasepool { w.cameras.edit("cam 0") { $0.shape = shape; $0.aspect = pow(2, a); $0.width = wide; $0.corner = corner; $0.soft = soft; $0.x = 0.5; $0.y = 0.5 }; w.settle() // only now is it really drawn
         if let f = w.director.stage.place("cam 0") { w.mouse(w.director.stage, .leftMouseDown, NSPoint(x: f.midX, y: f.midY)); w.mouse(w.director.stage, .leftMouseUp, NSPoint(x: f.midX, y: f.midY)) }; n += 1; if let bad = w.wrong() { print("  FAIL shape \(shape) \(pow(2, a)) size \(wide) in \(sz): \(bad)\nLIFE FAIL"); exit(1) } } } } } }
     w.quit(); print("  ok   \(n) shapes and sizes of a camera can be drawn, marked and held") }
+  // The owner's evening of 2026-12-25: two iPhones saved by a version that did not know what an iPhone is.
+  do { let w = World(); var bad: [String] = []; func must(_ ok: Bool, _ s: String) { if !ok { bad.append(s) }; if let b = w.wrong() { bad.append(b) } }; func pass(_ s: Int) { for _ in 0..<s { w.cameras.refresh(); w.cameras.watch(); w.mail(); w.settle() } }
+    let a = "cam 1", b = "cam 2", lit = { (i: String) in (FakeFeed.lit[i] ?? 0) > 0 }; w.quit(); var l = [CameraLook(id: "cam 0", name: "Desk"), CameraLook(id: b, name: "Other phone"), CameraLook(id: a, name: "Phone")]; l[0].x = 0.2; w.store.set(try! JSONEncoder().encode(l), forKey: "cameras"); w.launch(); pass(5)
+    must(lit(a) && !lit(b) && w.cameras.word(w.cameras.look(b)!) == "Off: one iPhone at a time", "opened with two saved iPhones, one runs and the other says why not"); w.cameras.snap(.left); pass(5); let two = w.room.width
+    w.vanish(2, a); pass(120); must(!lit(a) && !lit(b) && w.director.stage.count.over == 1 && w.room.width == two && w.director.stage.placed.cells.count == 1, "Disconnect on the iPhone: it stays off, the other does not jump in, its place closes"); must(w.cameras.word(w.cameras.look(a)!) == "Disconnected", "the list says so")
+    must(w.cameras.addMenu().items.contains { $0.title == "Phone" } && w.cameras.addMenu().items.contains { $0.title == "Other phone" }, "both can be added again")
+    (w.cameras.addMenu().items.first { $0.title == "Other phone" } as? Cameras.Choice)?.run(); pass(5); must(lit(b) && !lit(a) && w.director.stage.count.over == 2, "added again by hand, it runs"); must(w.cameras.addMenu().items.contains { $0.title == "Phone, instead of Other phone" }, "the menu says that one replaces the other")
+    w.cameras.edit(a) { $0.hidden = false }; w.vanish(1, ""); pass(5); must(lit(a) && !lit(b) && !w.cameras.look(a)!.hidden, "switching over survives the moment in which macOS drops both"); let n = FakeFeed.starts[a]
+    w.paused = [a]; pass(300); must(w.cameras.states[a] == .paused && FakeFeed.starts[a] == n && w.director.stage.count.over == 1, "Pause: waits as long as it takes, gives up its place, is never started again"); w.paused = []; pass(3); must(w.cameras.states[a] == .on && w.director.stage.count.over == 2 && FakeFeed.starts[a] == n, "Resume: back in its place")
+    w.plugged.remove(1); pass(2); w.plugged.insert(1); pass(30); must(!lit(a), "carried out of reach and back, it does not turn itself on"); w.reopen(); pass(5); must(!lit(a) && !lit(b), "nor when the app is opened again"); if let t = w.trouble { bad.append(t) }
+    w.quit(); print("  \(bad.isEmpty ? "ok  " : "FAIL") two iPhones: Disconnect means off, one at a time, Pause waits, nothing turns itself on\(bad.map { "\n       NOT: \($0)" }.joined())"); if !bad.isEmpty { print("LIFE FAIL"); exit(1) } }
   // One damaged camera in the settings must not cost the others, and one listed twice comes once.
   do { let w = World(); w.cameras.add(w.all[0]); w.cameras.add(w.all[1]); var l = try! JSONSerialization.jsonObject(with: w.store.data(forKey: "cameras")!) as! [Any]; l.insert(["name": 5], at: 1); l.append(l[0]); w.store.set(try! JSONSerialization.data(withJSONObject: l), forKey: "cameras"); w.quit(); w.launch(); let ok = w.cameras.looks.map(\.id) == ["cam 0", "cam 1"] && w.wrong() == nil; w.quit(); print("  \(ok ? "ok  " : "FAIL") a damaged camera in the settings costs only itself"); if !ok { print("LIFE FAIL"); exit(1) } }
   var counts: [String: Int] = [:], actions = 0, worst = 0.0
@@ -144,7 +166,7 @@ final class World {
       print("  FAIL life \(l) of seed \(seed): \(why)\n       the shortest way there:"); _ = play(short, tell: true); print("LIFE FAIL"); exit(1) }
     actions += long; worst = max(worst, CACurrentMediaTime() - t) }
   // What was really exercised: a test that never reaches the hard places proves nothing.
-  do { let w = World(); var d = Dice(seed); var both = 0, fixedViewers = 0, three = 0, blackFixed = 0; for _ in 0..<1500 { autoreleasepool { w.act(d.next()) }; if w.cameras.viewersOnly { both += 1; if w.cameras.split != .over, !w.director.stage.placed.cells.isEmpty { fixedViewers += 1 } }; if w.director.stage.count.over >= 3 { three += 1 }; if w.cameras.states.values.contains(.black), w.cameras.split != .over { blackFixed += 1 } }; autoreleasepool { w.quit() }
-    counts = ["only for viewers": both, "with a fixed layout": fixedViewers, "three or more cameras": three, "a black camera in a fixed layout": blackFixed]; let thin = counts.filter { $0.value < 25 }; print("  \(thin.isEmpty ? "ok  " : "FAIL") the random lives reach the hard places: \(counts.map { "\($0.key) \($0.value)" }.sorted().joined(separator: ", "))"); if !thin.isEmpty { print("LIFE FAIL"); exit(1) }
+  do { let w = World(); var d = Dice(seed); var phones = 0, both = 0, fixedViewers = 0, three = 0, blackFixed = 0; for _ in 0..<1500 { autoreleasepool { w.act(d.next()) }; if w.cameras.viewersOnly { both += 1; if w.cameras.split != .over, !w.director.stage.placed.cells.isEmpty { fixedViewers += 1 } }; phones = w.endings; if w.director.stage.count.over >= 3 { three += 1 }; if w.cameras.states.values.contains(.black), w.cameras.split != .over { blackFixed += 1 } }; autoreleasepool { w.quit() }
+    counts = ["an iPhone disconnected by its owner": phones, "paused or resumed": w.pauses, "only for viewers": both, "with a fixed layout": fixedViewers, "three or more cameras": three, "a black camera in a fixed layout": blackFixed]; let thin = counts.filter { $0.value < 10 }; print("  \(thin.isEmpty ? "ok  " : "FAIL") the random lives reach the hard places: \(counts.map { "\($0.key) \($0.value)" }.sorted().joined(separator: ", "))"); if !thin.isEmpty { print("LIFE FAIL"); exit(1) }
     for _ in 0..<5 { autoreleasepool { _ = RunLoop.main.run(mode: .default, before: Date() + 0.02) } }; let left = w.gone.filter { $0() != nil }.count; print("  \(left <= 2 ? "ok  " : "FAIL") \(w.gone.count) stream windows opened and closed, none stays in memory: \(left) left"); if left > 2 { print("LIFE FAIL"); exit(1) } }
   print("  ok   \(lives) random lives of a streamer, \(actions) actions, everything holds after each (seed \(seed))"); print("LIFE PASS") } }

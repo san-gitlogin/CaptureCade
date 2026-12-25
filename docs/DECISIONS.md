@@ -298,7 +298,8 @@ gave up the room instead. The window now makes that connection itself, before an
 The owner found by playing what 200 tests had missed, because each looked at one feature. Now a random streamer uses the real menus,
 mouse events and windows, off the screen, and a list of promises is checked after every action. In its first hour it found a crash, a
 camera shrunk to a line and a forgotten place. What connects the windows moved out of the app into `Director`, so that the tests run the
-same lines as the app. Of eight old and invented faults put back, seven are found by the random lives and the eighth by the sweep of shapes.
+same lines as the app. Eight old and invented faults were put back: seven were found. The eighth, the crash, needs both of its safeguards taken out;
+then the sweep of shapes finds it too.
 
 - `random lives of a streamer`
 - `shapes and sizes of a camera can be drawn, marked and held`
@@ -311,3 +312,18 @@ labels, and its test with a made-up picture passed while the real one stayed pal
 wins. The made-up card now carries one too. Checked on the real layer with a grey ramp and on the real game.
 
 - `The stream window: a layer of the system must show the same colours`
+
+## D-29 · 2026-12-25 · What is done on the iPhone counts
+
+The owner tapped Disconnect on one iPhone; the other jumped in; disconnected that one too, and the first came back. The app did this: it
+starts again whatever stops, which is right for a pulled cable and wrong for a decision. macOS drops all iPhones from its list for a moment
+when one is ended, lists them again within the same second, and never says why. And it gives its picture to one iPhone only; the other
+sends black. So an iPhone has manners of its own:
+
+- It is started only because a person asked: added, shown, the app opened, the Mac woken. Not because it is in the list again.
+- If it had played for three seconds and goes away, someone ended it. In its first three seconds, or while the Mac sleeps, it may return.
+  Out of reach looks exactly the same to us and is treated the same. A camera that turns itself on during a stream is worse than one click.
+- One at a time, like a switch. The other keeps its row, its place and the reason why it is off.
+- Pause keeps the session: ending it would take Resume off the iPhone.
+
+- `two iPhones: Disconnect means off, one at a time, Pause waits, nothing turns itself on`

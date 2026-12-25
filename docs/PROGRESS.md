@@ -1,6 +1,6 @@
 # Where things stand
 
-Version 0.9.4, 2026-12-25. Local git only; nothing is published.
+Version 0.9.5, 2026-12-25. Local git only; nothing is published.
 
 **Works, measured:** everything in `tests/run.py`. The owner's V-Z632 opens by itself and delivers 30 of 30 frames.
 
@@ -16,7 +16,8 @@ Version 0.9.4, 2026-12-25. Local git only; nothing is published.
 - [x] Three demo cameras over the running GTA 6, 2026-12-25: 59.9 shown, 0 dropped, 0.7 % uneven, the same as without. Dragged, snapped, pulled, scrolled, locked and set apart with a real mouse.
 - [ ] With 0.7.0 not run again: chaos, iPad, the whole speed set. Three cameras at 120 cost about four pictures a second in one run: measure again.
 - [x] The owner's own MacBook camera, 2026-12-25: 60 shown, 0 % uneven while it runs.
-- [x] The MacBook camera and two iPhones at once over the real game: 30 pictures a second each, helper at 5 % of a core, no gap in the game when they start.
+- [x] The MacBook camera and two iPhones at once over the real game: 30 pictures a second each, helper at 5 % of a core, no gap in the game when they start. **Read wrongly at first:** one of the two iPhones only ever sent black pictures. A Mac takes one iPhone at a time (D-29).
+- [ ] 0.9.5 with the real iPhones: Disconnect, Pause and Resume tapped by hand.
 - [x] Only for viewers, with the real game and demo cameras: a live window capture (ScreenCaptureKit, as streaming apps use) gets 58 pictures a second from the stream window, covered by the game or with the game in full screen; the game keeps 60.
 - [ ] OBS itself on that window, two displays, and everything else called open in [the test plan](TEST_PLAN.md).
 - [ ] 0.9.2: the 25 scenarios that judge the glass, speed, iPad and card tiers wait for a free screen.
