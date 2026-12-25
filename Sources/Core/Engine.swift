@@ -71,9 +71,12 @@ final class Engine {
   static func label(_ b: CVPixelBuffer, _ colours: Colours) {
     let tag = { (k: CFString) in CVBufferCopyAttachment(b, k, nil) as? String }, curve = tag(kCVImageBufferTransferFunctionKey)
     if curve == kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ as String || curve == kCVImageBufferTransferFunction_ITU_R_2100_HLG as String { return }
-    let s = standard(tag(kCVImageBufferYCbCrMatrixKey), colours, CVPixelBufferGetHeight(b)), set = { (k: CFString, v: CFString) in CVBufferSetAttachment(b, k, v, .shouldPropagate) }
+    let s = standard(tag(kCVImageBufferYCbCrMatrixKey), colours, CVPixelBufferGetHeight(b)), set = { (k: CFString, v: CFTypeRef) in CVBufferSetAttachment(b, k, v, .shouldPropagate) }
     if !s.wide { set(kCVImageBufferYCbCrMatrixKey, s.old ? kCVImageBufferYCbCrMatrix_ITU_R_601_4 : kCVImageBufferYCbCrMatrix_ITU_R_709_2); set(kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2) }
-    set(kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_sRGB) }
+    set(kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_sRGB)
+    // Pictures from a capture session also carry a whole colour profile, and that wins over the labels above. Measured on the real layer.
+    CVBufferRemoveAttachment(b, kCVImageBufferICCProfileKey); if s.wide { CVBufferRemoveAttachment(b, kCVImageBufferCGColorSpaceKey) } else { set(kCVImageBufferCGColorSpaceKey, sRGB) } }
+  private static let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
 
   /// Records everything one captured frame needs. `fit` is the size it will be shown at: a 4K signal in a smaller window
   /// is reduced once, here, so nothing later has to move 4K around.

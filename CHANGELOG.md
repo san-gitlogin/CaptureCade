@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.3
+
+- The stream's colours, now also with a real card: its pictures carry a colour profile that won over the label 0.9.2 gave them.
+
 ## 0.9.2
 
 - The stream window shows the same colours as the player's game. It was paler before.

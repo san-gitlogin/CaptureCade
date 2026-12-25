@@ -306,6 +306,8 @@ same lines as the app. Of eight old and invented faults put back, seven are foun
 ## D-28 · 2026-12-25 · The stream's colours are told, not guessed
 
 A layer of the system applies the camera curve of BT.709 to video. Consoles draw for screens, so the game looked paler to viewers: middle
-brightness 110 against 98 on the player's side. Each picture now carries what the engine found out about it.
+brightness 110 against 98 on the player's side. Each picture now carries what the engine found out about it. 0.9.2 set only the
+labels, and its test with a made-up picture passed while the real one stayed pale: a capture session also attaches a colour profile, which
+wins. The made-up card now carries one too. Checked on the real layer with a grey ramp and on the real game.
 
 - `The stream window: a layer of the system must show the same colours`
