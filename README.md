@@ -9,7 +9,7 @@
 <h1 align="center">Play GTA 6 at 60 fps on your Mac</h1>
 
 <p align="center">Plug in a USB capture card, open the app, play. No OBS or QuickTime needed.<br>
-Games that run at 30 fps are shown at 60. Tested with GTA 6 on a PlayStation 5.</p>
+30 fps games run at 60, and your cameras go right into the picture. Tested with GTA 6 on a PlayStation 5.</p>
 
 <p align="center"><a href="https://github.com/san-gitlogin/CaptureCade/releases/latest"><b>Download for Mac</b></a> · 1 MB · Apple silicon · macOS 14 or later · free for personal use</p>
 
@@ -21,18 +21,55 @@ Games that run at 30 fps are shown at 60. Tested with GTA 6 on a PlayStation 5.<
   </picture>
 </p>
 
-## Why not OBS or QuickTime?
+<p align="center"><img src="docs/assets/screens/01-playing.png" width="820" alt="The CaptureCade window: the game, two cameras over it, and the control bar with smooth motion, volume, cameras, options and full screen"></p>
 
-They show the picture as it arrives: 30 fps stays 30. CaptureCade is made for playing, and uses the GPU in your Mac to draw the missing frames.
+## Features
 
 | | |
 |---|---|
-| **Smooth** | GTA 6 at 59 to 60 fps, 0 frames dropped |
-| **Light** | About 20 % of one processor core |
-| **Native** | Swift and Metal. No driver, no account, no network |
-| **No setup** | Finds your card, its best mode and its sound |
+| **60 fps** | Draws the missing frames of 30 fps games. 120 on a 120 Hz screen |
+| **Plug and play** | Finds your card, its best mode and its sound by itself |
+| **Cameras** | Up to four: MacBook, iPhone, webcam or a second card |
+| **Layouts** | Cameras over the game, or beside it in five fixed layouts |
+| **Camera looks** | Size, shape, zoom, frame, soft edges, see-through |
+| **Only for Viewers** | They see your cameras, your own game stays clear |
+| **Menu bar icon** | Live fps, volume, mute, full screen and cameras in one click |
+| **Sound** | Volume, mute, swap left and right |
+| **Lowest delay** | One switch for fast games |
+| **Fixes itself** | Comes back after a pulled cable or a sleeping console, and says what is wrong |
 
-Measured on a MacBook Pro M3 Pro. [All numbers](docs/MEASURED.md)
+## Why not OBS or QuickTime?
+
+They show the picture as it arrives: 30 fps stays 30. CaptureCade is made for playing, and uses the GPU in your Mac to draw the missing frames.
+In GTA 6 that gave 59 to 60 fps with no dropped frames, for about 20 % of one processor core. [All numbers](docs/MEASURED.md)
+
+It is a native app in Swift and Metal: 1 MB, no driver, no account, no network.
+
+## Cameras
+
+<p align="center"><img src="docs/assets/screens/04-beside.png" width="620" alt="The game on the left, two cameras beside it on the right"></p>
+
+Click the camera button, then **Add Camera**. Drag it anywhere, pull a corner to resize, double-click for more.
+
+**To stream:** turn on **Only for Viewers**. In OBS, add **macOS Screen Capture** and choose the window **CaptureCade Stream**.
+
+## Menu bar
+
+The icon shows how your game is running. Click it for quick controls.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens/menu-icon-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/screens/menu-icon-light.png">
+    <img src="docs/assets/screens/menu-icon-light.png" width="620" alt="The menu bar icon in five states: no card, starting, smooth at 60 FPS, warning, problem">
+  </picture>
+</p>
+
+<p align="center">
+  <img src="docs/assets/screens/07-menu-bar.png" width="270" alt="The menu bar panel: 60 FPS, delays, quick controls, cameras">
+  &nbsp;&nbsp;
+  <img src="docs/assets/screens/08-adjust.png" width="270" alt="Sliders for one camera: position, shape, edges">
+</p>
 
 ## Install
 
@@ -44,18 +81,6 @@ Measured on a MacBook Pro M3 Pro. [All numbers](docs/MEASURED.md)
 On a PlayStation 5, turn off **Settings, System, HDMI, Enable HDCP**.
 
 **Why the warning?** Apple checks only apps from paid developer accounts, and this one is free. The code is all here, it never goes online, and it saves no pictures or sound. [More](SECURITY.md)
-
-## Streaming
-
-Add up to four cameras, one of them an iPhone. Turn on **Only for Viewers**: they see you, and your own game stays clear.
-
-In OBS, add **macOS Screen Capture** and choose the window **CaptureCade Stream**.
-
-<p align="center">
-  <img src="docs/assets/screens/07-menu-bar.png" width="270" alt="The menu bar panel: 60 FPS, delays, quick controls, cameras">
-  &nbsp;&nbsp;
-  <img src="docs/assets/screens/08-adjust.png" width="270" alt="Sliders for one camera: position, shape, edges">
-</p>
 
 ## You need
 
