@@ -66,6 +66,7 @@ order and checks after each that everything on this page still holds.
 | 4.14 | iPhone carried out of reach and back; near only later; app opened again | never turns itself on while someone may be streaming | life: the same |
 | 4.15 | The Mac sleeps with an iPhone running | comes back alone, nobody ended it | life |
 | 4.10 | The same camera also used by OBS or FaceTime | both get it | **open** |
+| 4.16 | Every shape, frame and soft edge pulled at every handle, in five windows and five game shapes; every layout with one to four cameras resized through all of them, the divider to both ends | the pulled side follows the mouse, nothing else moves, the frame fits, no look is changed by a layout | life: `every shape, frame, handle, window and game shape`, `every layout with one to four cameras` |
 
 ## 5. Streaming
 

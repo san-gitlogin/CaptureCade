@@ -103,7 +103,7 @@ def pixels(): tool("pixels", ["Engine", "Scene"])
 def life():
     """Random lives of a streamer: every menu item, drag, key, unplugged camera and closed window in any order, everything checked after each."""
     obj = BUILD / "life.native.o"; sh(["clang", "-O2", "-target", "arm64-apple-macos14.0", "-c", CORE / "Native.c", "-o", obj])
-    r = sh(["swiftc", "-swift-version", "5", "-target", "arm64-apple-macos14.0", "-parse-as-library", "-import-objc-header", CORE / "Native.h", *sorted(CORE.glob("*.swift")), *[ROOT / "Sources" / "Mac" / f"{n}.swift" for n in ("MenuBar", "Cameras", "Adjust", "Viewers")], ROOT / "Sources" / "Cameras" / "Link.swift", ROOT / "tests" / "life.swift", obj, "-o", BUILD / "life"])
+    r = sh(["swiftc", "-O", "-swift-version", "5", "-target", "arm64-apple-macos14.0", "-parse-as-library", "-import-objc-header", CORE / "Native.h", *sorted(CORE.glob("*.swift")), *[ROOT / "Sources" / "Mac" / f"{n}.swift" for n in ("MenuBar", "Cameras", "Adjust", "Viewers")], ROOT / "Sources" / "Cameras" / "Link.swift", ROOT / "tests" / "life.swift", obj, "-o", BUILD / "life"])
     if r.returncode: note("life", "compiles", False, "\n".join(l for l in r.stderr.splitlines() if "error" in l)[:600]); return
     seed = int(time.time()) % 1000000; seen = set()
     with ThreadPoolExecutor(3) as pool:
