@@ -16,8 +16,8 @@
 
 <p align="center"><a href="https://github.com/san-gitlogin/CaptureCade/releases/latest"><b>Download for Mac</b></a> · 1 MB · Apple silicon · macOS 14 or later · free for personal use</p>
 
-<p align="center"><a href="https://youtu.be/lxAOvIHASrw"><img src="docs/assets/video-thumb.jpg" width="820" alt="Video: I play my console on my Mac at 60 fps while the game runs at 30"></a><br>
-<b><a href="https://youtu.be/lxAOvIHASrw">Watch it switched off and on in GTA 6</a></b> · 1:32 · choose 1080p60 to see the difference</p>
+<p align="center"><a href="https://youtu.be/PvHo4WNEprg"><img src="docs/assets/video-thumb.jpg" width="820" alt="Video tutorial: play your PS5 on your Mac at 60 fps with CaptureCade"></a><br>
+<b><a href="https://youtu.be/PvHo4WNEprg">Watch the tutorial</a></b> · 3:48 · every feature, step by step</p>
 
 <p align="center">
   <picture>
